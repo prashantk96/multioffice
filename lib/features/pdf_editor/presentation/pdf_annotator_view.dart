@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/pdf_engine.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 /// PDF Page Organizer & Annotation Overlay Editor: reorder, duplicate, delete,
@@ -137,10 +138,11 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
       appBar: AppBar(
         title: const Text('PDF Editor & Annotate'),
         actions: [
-          IconButton(
-            tooltip: 'Open PDF',
-            icon: const Icon(Icons.folder_open_rounded),
+          LabeledToolButton(
+            icon: Icons.folder_open_rounded,
+            label: 'Open PDF',
             onPressed: _pickPdf,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           ),
         ],
       ),
@@ -181,7 +183,7 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                           final origIdx = entry.value;
                           final isBlank = origIdx == -1;
                           return Container(
-                            width: 112,
+                            width: 142,
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
                               color: Theme.of(context).cardTheme.color,
@@ -199,20 +201,21 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                                   color: isBlank ? Colors.grey : Colors.red,
                                 ),
                                 Text(
-                                  isBlank ? 'Blank' : 'Page ${origIdx + 1}',
+                                  isBlank ? 'Blank Page' : 'Page ${origIdx + 1}',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w700,
                                     fontSize: 12,
                                   ),
                                 ),
+                                const SizedBox(height: 4),
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                                   children: [
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
+                                    LabeledToolButton(
+                                      icon: Icons.arrow_back_rounded,
+                                      label: 'Move',
                                       iconSize: 16,
-                                      tooltip: 'Move Left',
-                                      icon: const Icon(Icons.arrow_back_rounded),
+                                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
                                       onPressed: pos == 0
                                           ? null
                                           : () => setState(() {
@@ -220,20 +223,20 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                                                 _pageOrder.insert(pos - 1, x);
                                               }),
                                     ),
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
+                                    LabeledToolButton(
+                                      icon: Icons.copy_rounded,
+                                      label: 'Copy',
                                       iconSize: 16,
-                                      tooltip: 'Duplicate',
-                                      icon: const Icon(Icons.copy_rounded),
+                                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
                                       onPressed: () => setState(
                                         () => _pageOrder.insert(pos + 1, origIdx),
                                       ),
                                     ),
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
+                                    LabeledToolButton(
+                                      icon: Icons.delete_outline_rounded,
+                                      label: 'Delete',
                                       iconSize: 16,
-                                      tooltip: 'Delete',
-                                      icon: const Icon(Icons.delete_outline_rounded),
+                                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
                                       onPressed: _pageOrder.length <= 1
                                           ? null
                                           : () => setState(

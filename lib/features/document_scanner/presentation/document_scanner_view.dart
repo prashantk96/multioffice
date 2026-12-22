@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +7,7 @@ import 'package:pdf/pdf.dart';
 import '../../../core/processing/image_engine.dart';
 import '../../../core/processing/pdf_engine.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 class _ScannedPage {
@@ -284,15 +284,17 @@ class _DocumentScannerViewState extends State<DocumentScannerView> {
       appBar: AppBar(
         title: const Text('Document Scanner'),
         actions: [
-          IconButton(
-            tooltip: 'Scan with Camera',
-            icon: const Icon(Icons.camera_alt_rounded),
+          LabeledToolButton(
+            icon: Icons.camera_alt_rounded,
+            label: 'Camera',
             onPressed: _captureFromCamera,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           ),
-          IconButton(
-            tooltip: 'Import from Gallery',
-            icon: const Icon(Icons.photo_library_rounded),
+          LabeledToolButton(
+            icon: Icons.photo_library_rounded,
+            label: 'Gallery',
             onPressed: _pickFromGallery,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           ),
           if (_pages.isNotEmpty)
             PopupMenuButton<String>(

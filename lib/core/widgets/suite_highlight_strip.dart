@@ -269,11 +269,12 @@ class _SuiteHeroCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   data.subtitle,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.88),
+                    color: Colors.white.withValues(alpha: 0.92),
                     fontSize: 10.5,
+                    height: 1.15,
                     fontWeight: FontWeight.w500,
                   ),
                 ),

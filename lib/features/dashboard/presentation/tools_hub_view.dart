@@ -108,8 +108,8 @@ class _ToolsHubViewState extends State<ToolsHubView> {
                     itemCount: tools.length,
                     gridDelegate:
                         const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 280,
-                      mainAxisExtent: 94,
+                      maxCrossAxisExtent: 300,
+                      mainAxisExtent: 112,
                       crossAxisSpacing: 12,
                       mainAxisSpacing: 12,
                     ),
@@ -138,12 +138,12 @@ class _ToolsHubViewState extends State<ToolsHubView> {
                             arguments: tool.arguments,
                           ),
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+                            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
                             child: Row(
                               children: [
                                 Container(
-                                  width: 46,
-                                  height: 46,
+                                  width: 44,
+                                  height: 44,
                                   decoration: BoxDecoration(
                                     color: isHighlighted
                                         ? tool.color
@@ -155,63 +155,58 @@ class _ToolsHubViewState extends State<ToolsHubView> {
                                     color: isHighlighted
                                         ? Colors.white
                                         : tool.color,
-                                    size: 23,
+                                    size: 22,
                                   ),
                                 ),
-                                const SizedBox(width: 12),
+                                const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              tool.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: 14.5,
-                                              ),
+                                      if (suiteTag != null) ...[
+                                        Container(
+                                          margin: const EdgeInsets.only(bottom: 3),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 1.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: tool.color
+                                                .withValues(alpha: 0.16),
+                                            borderRadius:
+                                                BorderRadius.circular(5),
+                                          ),
+                                          child: Text(
+                                            suiteTag,
+                                            style: TextStyle(
+                                              fontSize: 8.5,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.4,
+                                              color: tool.color,
                                             ),
                                           ),
-                                          if (suiteTag != null) ...[
-                                            const SizedBox(width: 6),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 5,
-                                                vertical: 1.5,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: tool.color
-                                                    .withValues(alpha: 0.16),
-                                                borderRadius:
-                                                    BorderRadius.circular(5),
-                                              ),
-                                              child: Text(
-                                                suiteTag,
-                                                style: TextStyle(
-                                                  fontSize: 8.5,
-                                                  fontWeight: FontWeight.w800,
-                                                  letterSpacing: 0.4,
-                                                  color: tool.color,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ],
+                                        ),
+                                      ],
+                                      Text(
+                                        tool.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14,
+                                          height: 1.15,
+                                        ),
                                       ),
-                                      const SizedBox(height: 2),
+                                      const SizedBox(height: 3),
                                       Text(
                                         tool.subtitle,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 11.5,
+                                          height: 1.18,
                                           color: Theme.of(context)
                                               .colorScheme
                                               .onSurfaceVariant,

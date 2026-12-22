@@ -10,6 +10,7 @@ import '../../../core/services/share_service.dart';
 import '../../../core/storage/local_db_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/empty_state_view.dart';
+import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 /// High-performance PDF Reader with lazy page rasterization & caching,
@@ -243,30 +244,31 @@ class _PdfReaderViewState extends State<PdfReaderView> {
                 overflow: TextOverflow.ellipsis,
               ),
               actions: [
-                IconButton(
-                  tooltip: 'Open PDF',
-                  icon: const Icon(Icons.folder_open_rounded),
+                LabeledToolButton(
+                  icon: Icons.folder_open_rounded,
+                  label: 'Open',
                   onPressed: _pickAndOpenPdf,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 ),
                 if (_pdfBytes != null && _error == null) ...[
-                  IconButton(
-                    tooltip: isBookmarked ? 'Remove Bookmark' : 'Bookmark Page',
-                    icon: Icon(
-                      isBookmarked
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmark_border_rounded,
-                    ),
+                  LabeledToolButton(
+                    icon: isBookmarked
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                    label: isBookmarked ? 'Saved' : 'Bookmark',
+                    isSelected: isBookmarked,
                     onPressed: _toggleBookmark,
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                   ),
-                  IconButton(
-                    tooltip: 'Thumbnails',
-                    icon: Icon(
-                      _showThumbnails
-                          ? Icons.view_carousel_rounded
-                          : Icons.view_carousel_outlined,
-                    ),
+                  LabeledToolButton(
+                    icon: _showThumbnails
+                        ? Icons.view_carousel_rounded
+                        : Icons.view_carousel_outlined,
+                    label: 'Pages',
+                    isSelected: _showThumbnails,
                     onPressed: () =>
                         setState(() => _showThumbnails = !_showThumbnails),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                   ),
                   PopupMenuButton<String>(
                     onSelected: (action) async {

@@ -9,6 +9,7 @@ import '../../../core/models/file_item.dart';
 import '../../../core/processing/spreadsheet_engine.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
+import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 class _ClipboardRange {
@@ -1381,35 +1382,41 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
       appBar: AppBar(
         title: Text(_workbook.title, overflow: TextOverflow.ellipsis),
         actions: [
-          IconButton(
-            tooltip: 'Undo',
-            icon: const Icon(Icons.undo_rounded),
+          LabeledToolButton(
+            icon: Icons.undo_rounded,
+            label: 'Undo',
             onPressed: _undoStack.isEmpty ? null : _undo,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           ),
-          IconButton(
-            tooltip: 'Redo',
-            icon: const Icon(Icons.redo_rounded),
+          LabeledToolButton(
+            icon: Icons.redo_rounded,
+            label: 'Redo',
             onPressed: _redoStack.isEmpty ? null : _redo,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           ),
-          IconButton(
-            tooltip: 'Quick Chart',
-            icon: const Icon(Icons.bar_chart_rounded),
+          LabeledToolButton(
+            icon: Icons.bar_chart_rounded,
+            label: 'Chart',
             onPressed: _showQuickChartDialog,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           ),
-          IconButton(
-            tooltip: 'Filter Rows',
-            icon: Icon(
-              _showFilterBar ? Icons.filter_alt_rounded : Icons.filter_alt_outlined,
-            ),
+          LabeledToolButton(
+            icon: _showFilterBar
+                ? Icons.filter_alt_rounded
+                : Icons.filter_alt_outlined,
+            label: 'Filter',
+            isSelected: _showFilterBar,
             onPressed: () => setState(() {
               _showFilterBar = !_showFilterBar;
               if (!_showFilterBar) _filterQuery = '';
             }),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           ),
-          IconButton(
-            tooltip: 'Templates',
-            icon: const Icon(Icons.dashboard_customize_rounded),
+          LabeledToolButton(
+            icon: Icons.dashboard_customize_rounded,
+            label: 'Templates',
             onPressed: _showTemplatesSheet,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           ),
           PopupMenuButton<String>(
             onSelected: (v) async {
@@ -1597,156 +1604,159 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
               ),
             ),
 
-            // Ribbon Row 1: Formatting
+            // Ribbon Row 1: Formatting (all tools clearly labeled)
             SizedBox(
-              height: 42,
+              height: 50,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                 children: [
-                  InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () async {
-                      final picked = await FontPickerSheet.show(
-                        context,
-                        selectedFont: selStyle.fontFamily,
-                        title: 'Cell Font (${OfficeFonts.all.length} fonts)',
-                      );
-                      if (picked != null) {
-                        _updateSelectionStyle((s) => s.copyWith(fontFamily: picked));
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).cardTheme.color,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.outlineVariant,
+                  Center(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () async {
+                        final picked = await FontPickerSheet.show(
+                          context,
+                          selectedFont: selStyle.fontFamily,
+                          title: 'Cell Font (${OfficeFonts.all.length} fonts)',
+                        );
+                        if (picked != null) {
+                          _updateSelectionStyle((s) => s.copyWith(fontFamily: picked));
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).cardTheme.color,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: Theme.of(context).colorScheme.outlineVariant,
+                          ),
                         ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 108),
-                            child: Text(
-                              selStyle.fontFamily,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: selStyle.flutterFontFamily,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 108),
+                              child: Text(
+                                selStyle.fontFamily,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: selStyle.flutterFontFamily,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 2),
-                          const Icon(Icons.arrow_drop_down_rounded, size: 18),
-                        ],
+                            const SizedBox(width: 2),
+                            const Icon(Icons.arrow_drop_down_rounded, size: 18),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 6),
-                  DropdownButtonHideUnderline(
-                    child: DropdownButton<double>(
-                      value: [10.0, 11.0, 12.5, 14.0, 16.0, 18.0].contains(selStyle.fontSize)
-                          ? selStyle.fontSize
-                          : 12.5,
-                      isDense: true,
-                      items: [10.0, 11.0, 12.5, 14.0, 16.0, 18.0]
-                          .map((sz) => DropdownMenuItem(value: sz, child: Text('${sz.round()}pt', style: const TextStyle(fontSize: 12))))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) _updateSelectionStyle((s) => s.copyWith(fontSize: v));
-                      },
+                  Center(
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<double>(
+                        value: [10.0, 11.0, 12.5, 14.0, 16.0, 18.0].contains(selStyle.fontSize)
+                            ? selStyle.fontSize
+                            : 12.5,
+                        isDense: true,
+                        items: [10.0, 11.0, 12.5, 14.0, 16.0, 18.0]
+                            .map((sz) => DropdownMenuItem(value: sz, child: Text('${sz.round()}pt', style: const TextStyle(fontSize: 12))))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) _updateSelectionStyle((s) => s.copyWith(fontSize: v));
+                        },
+                      ),
                     ),
                   ),
                   const VerticalDivider(width: 8),
-                  IconButton(
-                    tooltip: 'Bold',
-                    visualDensity: VisualDensity.compact,
+                  LabeledToolButton(
+                    icon: Icons.format_bold_rounded,
+                    label: 'Bold',
                     isSelected: selStyle.bold,
-                    icon: const Icon(Icons.format_bold_rounded, size: 19),
                     onPressed: () => _updateSelectionStyle((s) => s.copyWith(bold: !s.bold)),
                   ),
-                  IconButton(
-                    tooltip: 'Italic',
-                    visualDensity: VisualDensity.compact,
+                  LabeledToolButton(
+                    icon: Icons.format_italic_rounded,
+                    label: 'Italic',
                     isSelected: selStyle.italic,
-                    icon: const Icon(Icons.format_italic_rounded, size: 19),
                     onPressed: () => _updateSelectionStyle((s) => s.copyWith(italic: !s.italic)),
                   ),
-                  IconButton(
-                    tooltip: 'Underline',
-                    visualDensity: VisualDensity.compact,
+                  LabeledToolButton(
+                    icon: Icons.format_underlined_rounded,
+                    label: 'Under',
                     isSelected: selStyle.underline,
-                    icon: const Icon(Icons.format_underlined_rounded, size: 19),
                     onPressed: () => _updateSelectionStyle((s) => s.copyWith(underline: !s.underline)),
                   ),
-                  IconButton(
-                    tooltip: 'Strikethrough',
-                    visualDensity: VisualDensity.compact,
+                  LabeledToolButton(
+                    icon: Icons.strikethrough_s_rounded,
+                    label: 'Strike',
                     isSelected: selStyle.strikethrough,
-                    icon: const Icon(Icons.strikethrough_s_rounded, size: 19),
                     onPressed: () => _updateSelectionStyle((s) => s.copyWith(strikethrough: !s.strikethrough)),
                   ),
-                  IconButton(
-                    tooltip: 'Fill & Text Colors',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.format_color_fill_rounded, size: 19, color: Color(0xFFCA8A04)),
+                  LabeledToolButton(
+                    icon: Icons.format_color_fill_rounded,
+                    label: 'Colors',
+                    iconColor: const Color(0xFFCA8A04),
                     onPressed: _showCellHighlighterSheet,
                   ),
                   ...CellStyleData.fillPresets.take(4).map(
                         (p) => Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 13),
                           child: InkWell(
                             onTap: () => _updateSelectionStyle((s) => s.copyWith(bgColorHex: p.hex)),
-                            child: Container(
-                              width: 18,
-                              height: 18,
-                              decoration: BoxDecoration(
-                                color: Color(p.hex),
-                                borderRadius: BorderRadius.circular(5),
-                                border: Border.all(color: Colors.black26, width: 0.7),
+                            child: Tooltip(
+                              message: 'Fill ${p.name}',
+                              child: Container(
+                                width: 19,
+                                height: 19,
+                                decoration: BoxDecoration(
+                                  color: Color(p.hex),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(color: Colors.black26, width: 0.7),
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
                   const VerticalDivider(width: 8),
-                  IconButton(
-                    tooltip: 'Border',
-                    visualDensity: VisualDensity.compact,
+                  LabeledToolButton(
+                    icon: Icons.border_all_rounded,
+                    label: 'Border',
                     isSelected: selStyle.hasBorder,
-                    icon: const Icon(Icons.border_all_rounded, size: 18),
+                    iconSize: 18,
                     onPressed: () => _updateSelectionStyle((s) => s.copyWith(hasBorder: !s.hasBorder)),
                   ),
-                  IconButton(
-                    tooltip: 'Merge / Unmerge',
-                    visualDensity: VisualDensity.compact,
+                  LabeledToolButton(
+                    icon: Icons.merge_type_rounded,
+                    label: 'Merge',
                     isSelected: _sheet.mergeFor(_selRow, _selCol) != null,
-                    icon: const Icon(Icons.merge_type_rounded, size: 19),
+                    iconSize: 18,
                     onPressed: _toggleMerge,
                   ),
-                  IconButton(
-                    tooltip: 'Align Left',
-                    visualDensity: VisualDensity.compact,
+                  LabeledToolButton(
+                    icon: Icons.format_align_left_rounded,
+                    label: 'Left',
                     isSelected: selStyle.align == CellAlign.left,
-                    icon: const Icon(Icons.format_align_left_rounded, size: 18),
+                    iconSize: 18,
                     onPressed: () => _updateSelectionStyle((s) => s.copyWith(align: CellAlign.left)),
                   ),
-                  IconButton(
-                    tooltip: 'Align Center',
-                    visualDensity: VisualDensity.compact,
+                  LabeledToolButton(
+                    icon: Icons.format_align_center_rounded,
+                    label: 'Center',
                     isSelected: selStyle.align == CellAlign.center,
-                    icon: const Icon(Icons.format_align_center_rounded, size: 18),
+                    iconSize: 18,
                     onPressed: () => _updateSelectionStyle((s) => s.copyWith(align: CellAlign.center)),
                   ),
-                  IconButton(
-                    tooltip: 'Align Right',
-                    visualDensity: VisualDensity.compact,
+                  LabeledToolButton(
+                    icon: Icons.format_align_right_rounded,
+                    label: 'Right',
                     isSelected: selStyle.align == CellAlign.right,
-                    icon: const Icon(Icons.format_align_right_rounded, size: 18),
+                    iconSize: 18,
                     onPressed: () => _updateSelectionStyle((s) => s.copyWith(align: CellAlign.right)),
                   ),
                 ],

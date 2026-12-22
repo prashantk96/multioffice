@@ -265,8 +265,8 @@ class DashboardView extends StatelessWidget {
                       itemCount: favorites.length,
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 230,
-                        mainAxisExtent: 86,
+                        maxCrossAxisExtent: 250,
+                        mainAxisExtent: 104,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
                       ),
@@ -605,20 +605,22 @@ class _ToolCard extends StatelessWidget {
                   children: [
                     Text(
                       tool.title,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
-                        fontSize: 14,
+                        fontSize: 13.5,
+                        height: 1.15,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       tool.subtitle,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 11,
+                        height: 1.15,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),

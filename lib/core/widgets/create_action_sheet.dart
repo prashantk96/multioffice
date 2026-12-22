@@ -123,12 +123,13 @@ class CreateActionSheet extends StatelessWidget {
     ];
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Text(
               'create_title'.tr,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
@@ -205,11 +206,12 @@ class CreateActionSheet extends StatelessWidget {
                               ),
                               Text(
                                 coreActions[i].subtitle,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.88),
+                                  color: Colors.white.withValues(alpha: 0.90),
                                   fontSize: 10.5,
+                                  height: 1.15,
                                 ),
                               ),
                             ],
@@ -228,8 +230,8 @@ class CreateActionSheet extends StatelessWidget {
               physics: const NeverScrollableScrollPhysics(),
               itemCount: actions.length,
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 220,
-                mainAxisExtent: 72,
+                maxCrossAxisExtent: 240,
+                mainAxisExtent: 86,
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10,
               ),
@@ -272,19 +274,22 @@ class CreateActionSheet extends StatelessWidget {
                             children: [
                               Text(
                                 item.title,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 13,
+                                  height: 1.15,
                                 ),
                               ),
+                              const SizedBox(height: 2),
                               Text(
                                 item.subtitle,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 11,
+                                  height: 1.15,
                                   color: Theme.of(ctx)
                                       .colorScheme
                                       .onSurfaceVariant,
@@ -300,6 +305,7 @@ class CreateActionSheet extends StatelessWidget {
               },
             ),
           ],
+        ),
         ),
       ),
     );

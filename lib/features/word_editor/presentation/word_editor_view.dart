@@ -10,6 +10,7 @@ import '../../../core/models/file_item.dart';
 import '../../../core/processing/document_engine.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
+import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 /// Enhanced Word Document Editor supporting multiple fonts, 7 color
@@ -740,32 +741,36 @@ class _WordEditorViewState extends State<WordEditorView> {
       appBar: AppBar(
         title: const Text('Word Editor'),
         actions: [
-          IconButton(
-            tooltip: 'Undo',
-            icon: const Icon(Icons.undo_rounded),
+          LabeledToolButton(
+            icon: Icons.undo_rounded,
+            label: 'Undo',
             onPressed: _undoStack.isEmpty ? null : _undo,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           ),
-          IconButton(
-            tooltip: 'Redo',
-            icon: const Icon(Icons.redo_rounded),
+          LabeledToolButton(
+            icon: Icons.redo_rounded,
+            label: 'Redo',
             onPressed: _redoStack.isEmpty ? null : _redo,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           ),
-          IconButton(
-            tooltip: _previewMode ? 'Edit Mode' : 'Preview Mode',
-            icon: Icon(
-              _previewMode ? Icons.edit_rounded : Icons.visibility_rounded,
-            ),
+          LabeledToolButton(
+            icon: _previewMode ? Icons.edit_rounded : Icons.visibility_rounded,
+            label: _previewMode ? 'Edit' : 'Preview',
+            isSelected: _previewMode,
             onPressed: () => setState(() => _previewMode = !_previewMode),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           ),
-          IconButton(
-            tooltip: 'Stats & Writing Check',
-            icon: const Icon(Icons.analytics_outlined),
+          LabeledToolButton(
+            icon: Icons.analytics_outlined,
+            label: 'Stats',
             onPressed: _showStatsDialog,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           ),
-          IconButton(
-            tooltip: 'Templates',
-            icon: const Icon(Icons.dashboard_customize_rounded),
+          LabeledToolButton(
+            icon: Icons.dashboard_customize_rounded,
+            label: 'Templates',
             onPressed: _showTemplatesSheet,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           ),
           PopupMenuButton<String>(
             onSelected: (v) async {
@@ -850,9 +855,9 @@ class _WordEditorViewState extends State<WordEditorView> {
             ),
           ),
 
-          // Row 1: Font family, Font size, Text color, Alignment & Line spacing
+          // Row 1: Font family, Font size, Text color, Alignment
           SizedBox(
-            height: 44,
+            height: 50,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
@@ -935,29 +940,26 @@ class _WordEditorViewState extends State<WordEditorView> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                IconButton(
-                  tooltip: 'Text Color',
+                LabeledToolButton(
+                  icon: Icons.format_color_text_rounded,
+                  label: 'Color',
+                  iconColor: _doc.textColorHex != null
+                      ? Color(_doc.textColorHex!)
+                      : null,
                   onPressed: _showTextColorPicker,
-                  icon: Icon(
-                    Icons.format_color_text_rounded,
-                    size: 20,
-                    color: _doc.textColorHex != null
-                        ? Color(_doc.textColorHex!)
-                        : null,
-                  ),
                 ),
                 const VerticalDivider(width: 8),
                 ...DocAlign.values.map(
-                  (a) => IconButton(
-                    tooltip: 'Align ${a.label}',
-                    isSelected: _doc.alignment == a,
-                    iconSize: 19,
-                    icon: Icon(switch (a) {
+                  (a) => LabeledToolButton(
+                    icon: switch (a) {
                       DocAlign.left => Icons.format_align_left_rounded,
                       DocAlign.center => Icons.format_align_center_rounded,
                       DocAlign.right => Icons.format_align_right_rounded,
                       DocAlign.justify => Icons.format_align_justify_rounded,
-                    }),
+                    },
+                    label: a.label,
+                    isSelected: _doc.alignment == a,
+                    iconSize: 18,
                     onPressed: () => setState(() => _doc.alignment = a),
                   ),
                 ),
@@ -965,27 +967,28 @@ class _WordEditorViewState extends State<WordEditorView> {
             ),
           ),
 
-          // Row 2: Rich formatting, Highlighters, Insert tools
+          // Row 2: Rich formatting, Highlighters, Insert tools (all clearly labeled)
           if (!_previewMode)
             SizedBox(
-              height: 44,
+              height: 50,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                 children: [
                   _toolBtn(Icons.format_bold_rounded, 'Bold', () => _wrapSelection('**', '**')),
                   _toolBtn(Icons.format_italic_rounded, 'Italic', () => _wrapSelection('*', '*')),
                   _toolBtn(Icons.format_underlined_rounded, 'Underline', () => _wrapSelection('__', '__')),
                   _toolBtn(Icons.strikethrough_s_rounded, 'Strike', () => _wrapSelection('~~', '~~')),
-                  IconButton(
-                    tooltip: 'Highlighter Markers (7 colors)',
-                    icon: const Icon(Icons.highlight_rounded, size: 20, color: Color(0xFFCA8A04)),
+                  LabeledToolButton(
+                    icon: Icons.highlight_rounded,
+                    label: 'Highlight',
+                    iconColor: const Color(0xFFCA8A04),
                     onPressed: _showHighlighterPicker,
                   ),
                   // Quick inline highlight swatches
                   ...OfficeDocument.highlightPresets.take(4).map(
                         (h) => Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 11),
+                          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 13),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(10),
                             onTap: () => _wrapSelection(
@@ -996,11 +999,11 @@ class _WordEditorViewState extends State<WordEditorView> {
                             child: Tooltip(
                               message: 'Highlight ${h.name}',
                               child: Container(
-                                width: 18,
-                                height: 18,
+                                width: 20,
+                                height: 20,
                                 decoration: BoxDecoration(
                                   color: Color(h.colorHex),
-                                  borderRadius: BorderRadius.circular(5),
+                                  borderRadius: BorderRadius.circular(6),
                                   border: Border.all(color: Colors.black26, width: 0.7),
                                 ),
                               ),
@@ -1009,15 +1012,15 @@ class _WordEditorViewState extends State<WordEditorView> {
                         ),
                       ),
                   const VerticalDivider(width: 10),
-                  _toolBtn(Icons.title_rounded, 'Heading 1', () => _insertLinePrefix('# ')),
-                  _toolBtn(Icons.text_fields_rounded, 'Heading 2', () => _insertLinePrefix('## ')),
-                  _toolBtn(Icons.format_list_bulleted_rounded, 'Bullet List', () => _insertLinePrefix('- ')),
-                  _toolBtn(Icons.format_list_numbered_rounded, 'Numbered List', () => _insertLinePrefix('1. ')),
+                  _toolBtn(Icons.title_rounded, 'H1 Title', () => _insertLinePrefix('# ')),
+                  _toolBtn(Icons.text_fields_rounded, 'H2 Sub', () => _insertLinePrefix('## ')),
+                  _toolBtn(Icons.format_list_bulleted_rounded, 'Bullets', () => _insertLinePrefix('- ')),
+                  _toolBtn(Icons.format_list_numbered_rounded, 'Numbers', () => _insertLinePrefix('1. ')),
                   _toolBtn(Icons.check_box_outlined, 'Checklist', () => _insertLinePrefix('- [ ] ')),
                   _toolBtn(Icons.format_quote_rounded, 'Quote', () => _insertLinePrefix('> ')),
-                  _toolBtn(Icons.table_chart_outlined, 'Insert Table', _showInsertTableDialog),
-                  _toolBtn(Icons.link_rounded, 'Insert Link', _showInsertLinkDialog),
-                  _toolBtn(Icons.calendar_today_rounded, 'Insert Date', () {
+                  _toolBtn(Icons.table_chart_outlined, 'Table', _showInsertTableDialog),
+                  _toolBtn(Icons.link_rounded, 'Link', _showInsertLinkDialog),
+                  _toolBtn(Icons.calendar_today_rounded, 'Date', () {
                     final stamp = DateFormat('dd MMM yyyy, HH:mm').format(DateTime.now());
                     _wrapSelection('', '', fallback: stamp);
                   }),
@@ -1104,9 +1107,11 @@ class _WordEditorViewState extends State<WordEditorView> {
     );
   }
 
-  Widget _toolBtn(IconData icon, String tip, VoidCallback onTap) => IconButton(
-        tooltip: tip,
-        icon: Icon(icon, size: 19),
+  Widget _toolBtn(IconData icon, String label, VoidCallback onTap) =>
+      LabeledToolButton(
+        icon: icon,
+        label: label,
+        iconSize: 18,
         onPressed: onTap,
       );
 
