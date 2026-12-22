@@ -24,15 +24,55 @@ enum CellAlign { left, center, right }
 class CellStyleData {
   final bool bold;
   final bool italic;
+  final bool underline;
+  final bool strikethrough;
+  final String fontFamily;
+  final double fontSize;
   final int? textColorHex;
   final int? bgColorHex;
   final CellAlign align;
   final CellFormatType format;
   final bool hasBorder;
 
+  static const List<String> fontFamilies = [
+    'Sans',
+    'Serif',
+    'Monospace',
+    'Times',
+    'Courier',
+    'Helvetica',
+  ];
+
+  static const List<({String name, int hex})> fillPresets = [
+    (name: 'Yellow', hex: 0xFFFEF08A),
+    (name: 'Mint', hex: 0xFFBBF7D0),
+    (name: 'Sky', hex: 0xFFBAE6FD),
+    (name: 'Rose', hex: 0xFFFBCFE8),
+    (name: 'Lavender', hex: 0xFFDDD6FE),
+    (name: 'Peach', hex: 0xFFFED7AA),
+    (name: 'Amber', hex: 0xFFFDE68A),
+    (name: 'Light Gray', hex: 0xFFE2E8F0),
+    (name: 'Indigo', hex: 0xFF3F51B5),
+  ];
+
+  static const List<({String name, int hex})> textColorPresets = [
+    (name: 'Black', hex: 0xFF0F172A),
+    (name: 'Red', hex: 0xFFB91C1C),
+    (name: 'Green', hex: 0xFF15803D),
+    (name: 'Blue', hex: 0xFF1D4ED8),
+    (name: 'Indigo', hex: 0xFF3F51B5),
+    (name: 'Purple', hex: 0xFF6D28D9),
+    (name: 'Orange', hex: 0xFFC2410C),
+    (name: 'White', hex: 0xFFFFFFFF),
+  ];
+
   const CellStyleData({
     this.bold = false,
     this.italic = false,
+    this.underline = false,
+    this.strikethrough = false,
+    this.fontFamily = 'Sans',
+    this.fontSize = 12.5,
     this.textColorHex,
     this.bgColorHex,
     this.align = CellAlign.left,
@@ -43,6 +83,10 @@ class CellStyleData {
   CellStyleData copyWith({
     bool? bold,
     bool? italic,
+    bool? underline,
+    bool? strikethrough,
+    String? fontFamily,
+    double? fontSize,
     int? textColorHex,
     int? bgColorHex,
     bool clearBg = false,
@@ -54,6 +98,10 @@ class CellStyleData {
     return CellStyleData(
       bold: bold ?? this.bold,
       italic: italic ?? this.italic,
+      underline: underline ?? this.underline,
+      strikethrough: strikethrough ?? this.strikethrough,
+      fontFamily: fontFamily ?? this.fontFamily,
+      fontSize: fontSize ?? this.fontSize,
       textColorHex: clearText ? null : (textColorHex ?? this.textColorHex),
       bgColorHex: clearBg ? null : (bgColorHex ?? this.bgColorHex),
       align: align ?? this.align,
@@ -62,9 +110,22 @@ class CellStyleData {
     );
   }
 
+  String get flutterFontFamily => switch (fontFamily) {
+        'Serif' => 'serif',
+        'Monospace' => 'monospace',
+        'Times' => 'Times New Roman',
+        'Courier' => 'Courier',
+        'Helvetica' => 'Helvetica',
+        _ => 'sans-serif',
+      };
+
   Map<String, dynamic> toMap() => {
         'bold': bold,
         'italic': italic,
+        'underline': underline,
+        'strikethrough': strikethrough,
+        'fontFamily': fontFamily,
+        'fontSize': fontSize,
         'textColorHex': textColorHex,
         'bgColorHex': bgColorHex,
         'align': align.name,
@@ -75,6 +136,10 @@ class CellStyleData {
   factory CellStyleData.fromMap(Map<String, dynamic> m) => CellStyleData(
         bold: (m['bold'] as bool?) ?? false,
         italic: (m['italic'] as bool?) ?? false,
+        underline: (m['underline'] as bool?) ?? false,
+        strikethrough: (m['strikethrough'] as bool?) ?? false,
+        fontFamily: (m['fontFamily'] as String?) ?? 'Sans',
+        fontSize: (m['fontSize'] as num?)?.toDouble() ?? 12.5,
         textColorHex: (m['textColorHex'] as num?)?.toInt(),
         bgColorHex: (m['bgColorHex'] as num?)?.toInt(),
         align: CellAlign.values.firstWhere(
@@ -93,13 +158,26 @@ class CellData {
   /// Raw user input (literal text, number string, or formula starting with `=`).
   final String raw;
   final CellStyleData style;
+  final List<String> dropdownOptions;
 
-  const CellData({this.raw = '', this.style = const CellStyleData()});
+  const CellData({
+    this.raw = '',
+    this.style = const CellStyleData(),
+    this.dropdownOptions = const [],
+  });
 
   bool get isFormula => raw.trimLeft().startsWith('=');
 
-  CellData copyWith({String? raw, CellStyleData? style}) =>
-      CellData(raw: raw ?? this.raw, style: style ?? this.style);
+  CellData copyWith({
+    String? raw,
+    CellStyleData? style,
+    List<String>? dropdownOptions,
+  }) =>
+      CellData(
+        raw: raw ?? this.raw,
+        style: style ?? this.style,
+        dropdownOptions: dropdownOptions ?? this.dropdownOptions,
+      );
 }
 
 class SheetData {

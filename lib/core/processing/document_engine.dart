@@ -6,6 +6,36 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:xml/xml.dart';
 import '../errors/app_exceptions.dart';
 
+enum DocAlign {
+  left('Left'),
+  center('Center'),
+  right('Right'),
+  justify('Justify');
+
+  final String label;
+  const DocAlign(this.label);
+}
+
+class HighlightPreset {
+  final String name;
+  final String tag;
+  final int colorHex;
+  const HighlightPreset(this.name, this.tag, this.colorHex);
+}
+
+class OfficeFontPreset {
+  final String label;
+  final String flutterFamily;
+  final String cssFamily;
+  final String docxFont;
+  const OfficeFontPreset(
+    this.label,
+    this.flutterFamily,
+    this.cssFamily,
+    this.docxFont,
+  );
+}
+
 /// Structured representation for Office360 Word documents supporting
 /// DOCX, Markdown, HTML, TXT, RTF, and PDF export.
 class OfficeDocument {
@@ -13,6 +43,9 @@ class OfficeDocument {
   String content; // Markdown-flavored rich text source
   String fontFamily;
   double fontSize;
+  double lineSpacing;
+  DocAlign alignment;
+  int? textColorHex;
   bool isLandscape;
   double marginPt;
   String headerText;
@@ -20,11 +53,50 @@ class OfficeDocument {
   bool showPageNumbers;
   final List<String> importWarnings;
 
+  static const List<OfficeFontPreset> fontPresets = [
+    OfficeFontPreset('Sans', 'sans-serif', 'system-ui, sans-serif', 'Calibri'),
+    OfficeFontPreset('Serif', 'serif', 'Georgia, serif', 'Georgia'),
+    OfficeFontPreset('Monospace', 'monospace', 'ui-monospace, monospace', 'Consolas'),
+    OfficeFontPreset('Times', 'Times New Roman', '"Times New Roman", serif', 'Times New Roman'),
+    OfficeFontPreset('Courier', 'Courier', '"Courier New", monospace', 'Courier New'),
+    OfficeFontPreset('Helvetica', 'Helvetica', 'Helvetica, Arial, sans-serif', 'Arial'),
+    OfficeFontPreset('Georgia', 'Georgia', 'Georgia, serif', 'Georgia'),
+    OfficeFontPreset('Roboto', 'Roboto', 'Roboto, sans-serif', 'Roboto'),
+  ];
+
+  static const List<HighlightPreset> highlightPresets = [
+    HighlightPreset('Yellow', 'yellow', 0xFFFEF08A),
+    HighlightPreset('Green', 'green', 0xFFBBF7D0),
+    HighlightPreset('Blue', 'blue', 0xFFBAE6FD),
+    HighlightPreset('Pink', 'pink', 0xFFFBCFE8),
+    HighlightPreset('Lavender', 'purple', 0xFFDDD6FE),
+    HighlightPreset('Peach', 'orange', 0xFFFED7AA),
+    HighlightPreset('Coral', 'red', 0xFFFECACA),
+  ];
+
+  static int highlightHexForTag(String tag) {
+    final lower = tag.trim().toLowerCase();
+    for (final p in highlightPresets) {
+      if (p.tag == lower || p.name.toLowerCase() == lower) return p.colorHex;
+    }
+    return 0xFFFEF08A;
+  }
+
+  static OfficeFontPreset fontPresetByLabel(String label) {
+    for (final f in fontPresets) {
+      if (f.label.toLowerCase() == label.toLowerCase()) return f;
+    }
+    return fontPresets.first;
+  }
+
   OfficeDocument({
     required this.title,
     required this.content,
     this.fontFamily = 'Sans',
     this.fontSize = 12,
+    this.lineSpacing = 1.45,
+    this.alignment = DocAlign.left,
+    this.textColorHex,
     this.isLandscape = false,
     this.marginPt = 42,
     this.headerText = '',
@@ -40,6 +112,35 @@ class OfficeDocument {
   }
 
   int get charCount => content.length;
+
+  int get charsNoSpaces => content.replaceAll(RegExp(r'\s+'), '').length;
+
+  int get sentenceCount => content.trim().isEmpty
+      ? 0
+      : content
+          .split(RegExp(r'[.!?]+'))
+          .where((s) => s.trim().isNotEmpty)
+          .length;
+
+  int get paragraphCount => content.trim().isEmpty
+      ? 0
+      : content.split(RegExp(r'\n\s*\n')).where((p) => p.trim().isNotEmpty).length;
+
+  int get readingMinutes => wordCount == 0 ? 0 : (wordCount / 200).ceil();
+
+  /// Flags accidental consecutive repeated words (e.g. "the the") and double spaces.
+  List<String> findWritingIssues() {
+    final issues = <String>[];
+    final dupRe = RegExp(r'\b([A-Za-z]+)\s+\1\b', caseSensitive: false);
+    for (final m in dupRe.allMatches(content)) {
+      issues.add('Repeated word: "${m.group(0)}"');
+    }
+    final doubleSpaceCount = RegExp(r'[^\n]  +[^\n]').allMatches(content).length;
+    if (doubleSpaceCount > 0) {
+      issues.add('Found $doubleSpaceCount extra double-space gap(s).');
+    }
+    return issues;
+  }
 }
 
 abstract final class DocumentEngine {
@@ -74,32 +175,54 @@ abstract final class DocumentEngine {
     );
 
     final bodyXml = StringBuffer();
+    final fontInfo = OfficeDocument.fontPresetByLabel(doc.fontFamily);
+    final jcVal = switch (doc.alignment) {
+      DocAlign.center => 'center',
+      DocAlign.right => 'right',
+      DocAlign.justify => 'both',
+      DocAlign.left => 'left',
+    };
+    final pPrAlign = doc.alignment == DocAlign.left ? '' : '<w:jc w:val="$jcVal"/>';
+
     for (final rawLine in doc.content.split('\n')) {
       if (rawLine.trim() == '---PAGEBREAK---') {
         bodyXml.write('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
         continue;
       }
+      if (rawLine.trim() == '---') {
+        bodyXml.write(
+          '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:color="CBD5E1"/></w:pBdr></w:pPr></w:p>',
+        );
+        continue;
+      }
       if (rawLine.startsWith('# ')) {
         bodyXml.write(
-          '<w:p><w:pPr><w:spacing w:after="160"/></w:pPr>'
-          '<w:r><w:rPr><w:b/><w:sz w:val="40"/></w:rPr>'
+          '<w:p><w:pPr>$pPrAlign<w:spacing w:after="160"/></w:pPr>'
+          '<w:r><w:rPr><w:rFonts w:ascii="${fontInfo.docxFont}" w:hAnsi="${fontInfo.docxFont}"/><w:b/><w:sz w:val="40"/></w:rPr>'
           '<w:t xml:space="preserve">${_xmlEsc(rawLine.substring(2))}</w:t></w:r></w:p>',
         );
       } else if (rawLine.startsWith('## ')) {
         bodyXml.write(
-          '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr>'
-          '<w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr>'
+          '<w:p><w:pPr>$pPrAlign<w:spacing w:after="120"/></w:pPr>'
+          '<w:r><w:rPr><w:rFonts w:ascii="${fontInfo.docxFont}" w:hAnsi="${fontInfo.docxFont}"/><w:b/><w:sz w:val="32"/></w:rPr>'
           '<w:t xml:space="preserve">${_xmlEsc(rawLine.substring(3))}</w:t></w:r></w:p>',
+        );
+      } else if (rawLine.startsWith('- [ ] ') || rawLine.startsWith('- [x] ')) {
+        final checked = rawLine.startsWith('- [x] ');
+        bodyXml.write(
+          '<w:p><w:pPr>$pPrAlign<w:ind w:left="360"/></w:pPr>'
+          '<w:r><w:t xml:space="preserve">${checked ? "[x] " : "[ ] "}</w:t></w:r>'
+          '${_inlineRunsToDocx(rawLine.substring(6), doc.fontSize, fontInfo.docxFont)}</w:p>',
         );
       } else if (rawLine.startsWith('- ') || rawLine.startsWith('* ')) {
         bodyXml.write(
-          '<w:p><w:pPr><w:ind w:left="360"/></w:pPr>'
+          '<w:p><w:pPr>$pPrAlign<w:ind w:left="360"/></w:pPr>'
           '<w:r><w:t xml:space="preserve">- </w:t></w:r>'
-          '${_inlineRunsToDocx(rawLine.substring(2), doc.fontSize)}</w:p>',
+          '${_inlineRunsToDocx(rawLine.substring(2), doc.fontSize, fontInfo.docxFont)}</w:p>',
         );
       } else {
         bodyXml.write(
-          '<w:p>${_inlineRunsToDocx(rawLine, doc.fontSize)}</w:p>',
+          '<w:p><w:pPr>$pPrAlign</w:pPr>${_inlineRunsToDocx(rawLine, doc.fontSize, fontInfo.docxFont)}</w:p>',
         );
       }
     }
@@ -189,16 +312,46 @@ abstract final class DocumentEngine {
   }
 
   static String exportHtml(OfficeDocument doc) {
+    final fontInfo = OfficeDocument.fontPresetByLabel(doc.fontFamily);
+    final alignCss = doc.alignment.name;
+    final colorCss = doc.textColorHex != null
+        ? '#${(doc.textColorHex! & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}'
+        : '#1e293b';
+
     final sb = StringBuffer()
       ..writeln('<!DOCTYPE html><html><head><meta charset="utf-8">')
       ..writeln('<title>${_xmlEsc(doc.title)}</title>')
       ..writeln(
-        '<style>body{font-family:sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;line-height:1.6;}h1,h2{color:#1e3a8a;}blockquote{border-left:3px solid #cbd5e1;padding-left:1rem;color:#475569;}</style>',
+        '<style>body{font-family:${fontInfo.cssFamily};font-size:${doc.fontSize + 2}px;line-height:${doc.lineSpacing};text-align:$alignCss;color:$colorCss;max-width:820px;margin:2rem auto;padding:0 1rem;}h1,h2{color:#1e3a8a;}blockquote{border-left:3px solid #cbd5e1;padding-left:1rem;color:#475569;}mark{padding:1px 3px;border-radius:3px;color:#111827;}table{border-collapse:collapse;width:100%;margin:0.75rem 0;}th,td{border:1px solid #cbd5e1;padding:6px 10px;text-align:left;}</style>',
       )
       ..writeln('</head><body>');
-    for (final line in doc.content.split('\n')) {
+    final lines = doc.content.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
       if (line.trim() == '---PAGEBREAK---') {
         sb.writeln('<hr style="page-break-after:always;">');
+      } else if (line.trim() == '---') {
+        sb.writeln('<hr/>');
+      } else if (line.trim().startsWith('|') && line.trim().endsWith('|')) {
+        sb.writeln('<table>');
+        var rowIdx = 0;
+        while (i < lines.length && lines[i].trim().startsWith('|')) {
+          final rawRow = lines[i].trim();
+          i++;
+          if (RegExp(r'^\|[\s\-:|]+\|$').hasMatch(rawRow)) continue;
+          final cells = rawRow
+              .substring(1, rawRow.length - 1)
+              .split('|')
+              .map((c) => c.trim())
+              .toList();
+          final tag = rowIdx == 0 ? 'th' : 'td';
+          sb.writeln(
+            '<tr>${cells.map((c) => '<$tag>${_inlineMarkdownToHtml(c)}</$tag>').join()}</tr>',
+          );
+          rowIdx++;
+        }
+        i--;
+        sb.writeln('</table>');
       } else if (line.startsWith('# ')) {
         sb.writeln('<h1>${_inlineMarkdownToHtml(line.substring(2))}</h1>');
       } else if (line.startsWith('## ')) {
@@ -207,6 +360,10 @@ abstract final class DocumentEngine {
         sb.writeln('<h3>${_inlineMarkdownToHtml(line.substring(4))}</h3>');
       } else if (line.startsWith('> ')) {
         sb.writeln('<blockquote>${_inlineMarkdownToHtml(line.substring(2))}</blockquote>');
+      } else if (line.startsWith('- [ ] ')) {
+        sb.writeln('<p>&#9744; ${_inlineMarkdownToHtml(line.substring(6))}</p>');
+      } else if (line.startsWith('- [x] ')) {
+        sb.writeln('<p>&#9745; ${_inlineMarkdownToHtml(line.substring(6))}</p>');
       } else if (line.startsWith('- ') || line.startsWith('* ')) {
         sb.writeln('<p>&bull; ${_inlineMarkdownToHtml(line.substring(2))}</p>');
       } else if (line.trim().isEmpty) {
@@ -234,18 +391,28 @@ abstract final class DocumentEngine {
   }
 
   static String exportRtf(OfficeDocument doc) {
+    final fontInfo = OfficeDocument.fontPresetByLabel(doc.fontFamily);
     final escaped = doc.content
         .replaceAll('\\', '\\\\')
         .replaceAll('{', '\\{')
         .replaceAll('}', '\\}')
         .replaceAll('\n', '\\par\n');
-    return '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Helvetica;}}\\fs${(doc.fontSize * 2).round()}\n$escaped\n}';
+    return '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 ${fontInfo.docxFont};}}\\fs${(doc.fontSize * 2).round()}\n$escaped\n}';
   }
 
   static Future<Uint8List> exportPdf(OfficeDocument doc) async {
     final baseFormat =
         doc.isLandscape ? PdfPageFormat.a4.landscape : PdfPageFormat.a4;
     final pdfDoc = pw.Document(title: doc.title, creator: 'Office360');
+    final pwAlign = switch (doc.alignment) {
+      DocAlign.center => pw.TextAlign.center,
+      DocAlign.right => pw.TextAlign.right,
+      DocAlign.justify => pw.TextAlign.justify,
+      DocAlign.left => pw.TextAlign.left,
+    };
+    final pdfBaseColor = doc.textColorHex != null
+        ? PdfColor.fromInt(doc.textColorHex!)
+        : PdfColors.black;
 
     final sections = doc.content.split('---PAGEBREAK---');
     for (var s = 0; s < sections.length; s++) {
@@ -284,11 +451,15 @@ abstract final class DocumentEngine {
             ],
           ),
           build: (_) => lines.map((line) {
+            if (line.trim() == '---') {
+              return pw.Divider(color: PdfColors.grey400);
+            }
             if (line.startsWith('# ')) {
               return pw.Padding(
                 padding: const pw.EdgeInsets.only(top: 10, bottom: 6),
                 child: pw.Text(
-                  line.substring(2),
+                  _stripInlineMarkers(line.substring(2)),
+                  textAlign: pwAlign,
                   style: pw.TextStyle(
                     fontSize: doc.fontSize + 9,
                     fontWeight: pw.FontWeight.bold,
@@ -301,12 +472,23 @@ abstract final class DocumentEngine {
               return pw.Padding(
                 padding: const pw.EdgeInsets.only(top: 8, bottom: 4),
                 child: pw.Text(
-                  line.substring(3),
+                  _stripInlineMarkers(line.substring(3)),
+                  textAlign: pwAlign,
                   style: pw.TextStyle(
                     fontSize: doc.fontSize + 4,
                     fontWeight: pw.FontWeight.bold,
                     color: PdfColors.indigo800,
                   ),
+                ),
+              );
+            }
+            if (line.startsWith('- [ ] ') || line.startsWith('- [x] ')) {
+              final done = line.startsWith('- [x] ');
+              return pw.Padding(
+                padding: const pw.EdgeInsets.only(left: 12, bottom: 3),
+                child: pw.Text(
+                  '${done ? '[x]' : '[ ]'} ${_stripInlineMarkers(line.substring(6))}',
+                  style: pw.TextStyle(fontSize: doc.fontSize, color: pdfBaseColor),
                 ),
               );
             }
@@ -316,11 +498,13 @@ abstract final class DocumentEngine {
                 child: pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text('-  ', style: pw.TextStyle(fontSize: doc.fontSize)),
+                    pw.Text('-  ', style: pw.TextStyle(fontSize: doc.fontSize, color: pdfBaseColor)),
                     pw.Expanded(
-                      child: pw.Text(
-                        _stripInlineMarkers(line.substring(2)),
-                        style: pw.TextStyle(fontSize: doc.fontSize),
+                      child: _richPdfLine(
+                        line.substring(2),
+                        doc.fontSize,
+                        pdfBaseColor,
+                        pwAlign,
                       ),
                     ),
                   ],
@@ -348,10 +532,9 @@ abstract final class DocumentEngine {
             }
             return pw.Padding(
               padding: const pw.EdgeInsets.only(bottom: 4),
-              child: pw.Text(
-                line.isEmpty ? ' ' : _stripInlineMarkers(line),
-                style: pw.TextStyle(fontSize: doc.fontSize, lineSpacing: 2.5),
-              ),
+              child: line.isEmpty
+                  ? pw.Text(' ', style: pw.TextStyle(fontSize: doc.fontSize))
+                  : _richPdfLine(line, doc.fontSize, pdfBaseColor, pwAlign),
             );
           }).toList(),
         ),
@@ -361,40 +544,176 @@ abstract final class DocumentEngine {
     return pdfDoc.save();
   }
 
-  static String _inlineRunsToDocx(String line, double fontSizePt) {
+  static pw.Widget _richPdfLine(
+    String line,
+    double fontSize,
+    PdfColor baseColor,
+    pw.TextAlign align,
+  ) {
+    final spans = <pw.InlineSpan>[];
+    final pattern = RegExp(
+      r'==([a-zA-Z]+):(.+?)==|==(.+?)==|\*\*(.+?)\*\*|\*(.+?)\*|__(.+?)__|~~(.+?)~~|\[([^\]]+)\]\(([^)]+)\)',
+    );
+    var idx = 0;
+    for (final m in pattern.allMatches(line)) {
+      if (m.start > idx) {
+        spans.add(
+          pw.TextSpan(
+            text: line.substring(idx, m.start),
+            style: pw.TextStyle(fontSize: fontSize, color: baseColor),
+          ),
+        );
+      }
+      if (m.group(1) != null && m.group(2) != null) {
+        final bg = PdfColor.fromInt(OfficeDocument.highlightHexForTag(m.group(1)!));
+        spans.add(
+          pw.TextSpan(
+            text: m.group(2),
+            style: pw.TextStyle(
+              fontSize: fontSize,
+              color: PdfColors.black,
+              background: pw.BoxDecoration(color: bg),
+            ),
+          ),
+        );
+      } else if (m.group(3) != null) {
+        spans.add(
+          pw.TextSpan(
+            text: m.group(3),
+            style: pw.TextStyle(
+              fontSize: fontSize,
+              color: PdfColors.black,
+              background: const pw.BoxDecoration(
+                color: PdfColor.fromInt(0xFFFEF08A),
+              ),
+            ),
+          ),
+        );
+      } else if (m.group(4) != null) {
+        spans.add(
+          pw.TextSpan(
+            text: m.group(4),
+            style: pw.TextStyle(
+              fontSize: fontSize,
+              fontWeight: pw.FontWeight.bold,
+              color: baseColor,
+            ),
+          ),
+        );
+      } else if (m.group(5) != null) {
+        spans.add(
+          pw.TextSpan(
+            text: m.group(5),
+            style: pw.TextStyle(
+              fontSize: fontSize,
+              fontStyle: pw.FontStyle.italic,
+              color: baseColor,
+            ),
+          ),
+        );
+      } else if (m.group(6) != null) {
+        spans.add(
+          pw.TextSpan(
+            text: m.group(6),
+            style: pw.TextStyle(
+              fontSize: fontSize,
+              decoration: pw.TextDecoration.underline,
+              color: baseColor,
+            ),
+          ),
+        );
+      } else if (m.group(7) != null) {
+        spans.add(
+          pw.TextSpan(
+            text: m.group(7),
+            style: pw.TextStyle(
+              fontSize: fontSize,
+              decoration: pw.TextDecoration.lineThrough,
+              color: baseColor,
+            ),
+          ),
+        );
+      } else if (m.group(8) != null) {
+        spans.add(
+          pw.TextSpan(
+            text: m.group(8),
+            style: pw.TextStyle(
+              fontSize: fontSize,
+              color: PdfColors.blue700,
+              decoration: pw.TextDecoration.underline,
+            ),
+          ),
+        );
+      }
+      idx = m.end;
+    }
+    if (idx < line.length) {
+      spans.add(
+        pw.TextSpan(
+          text: line.substring(idx),
+          style: pw.TextStyle(fontSize: fontSize, color: baseColor),
+        ),
+      );
+    }
+    return pw.RichText(
+      textAlign: align,
+      text: pw.TextSpan(children: spans),
+    );
+  }
+
+  static String _inlineRunsToDocx(
+    String line,
+    double fontSizePt, [
+    String docxFont = 'Calibri',
+  ]) {
     final szVal = (fontSizePt * 2).round();
+    final fontTag = '<w:rFonts w:ascii="$docxFont" w:hAnsi="$docxFont"/>';
     final sb = StringBuffer();
-    final pattern = RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*|__(.+?)__|~~(.+?)~~');
+    final pattern = RegExp(
+      r'==([a-zA-Z]+):(.+?)==|==(.+?)==|\*\*(.+?)\*\*|\*(.+?)\*|__(.+?)__|~~(.+?)~~',
+    );
     var idx = 0;
     for (final m in pattern.allMatches(line)) {
       if (m.start > idx) {
         final plain = line.substring(idx, m.start);
         sb.write(
-          '<w:r><w:rPr><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(plain)}</w:t></w:r>',
+          '<w:r><w:rPr>$fontTag<w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(plain)}</w:t></w:r>',
         );
       }
-      if (m.group(1) != null) {
+      if (m.group(1) != null && m.group(2) != null) {
+        final hex = (OfficeDocument.highlightHexForTag(m.group(1)!) & 0xFFFFFF)
+            .toRadixString(16)
+            .padLeft(6, '0')
+            .toUpperCase();
         sb.write(
-          '<w:r><w:rPr><w:b/><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(m.group(1)!)}</w:t></w:r>',
-        );
-      } else if (m.group(2) != null) {
-        sb.write(
-          '<w:r><w:rPr><w:i/><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(m.group(2)!)}</w:t></w:r>',
+          '<w:r><w:rPr>$fontTag<w:shd w:val="clear" w:fill="$hex"/><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(m.group(2)!)}</w:t></w:r>',
         );
       } else if (m.group(3) != null) {
         sb.write(
-          '<w:r><w:rPr><w:u w:val="single"/><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(m.group(3)!)}</w:t></w:r>',
+          '<w:r><w:rPr>$fontTag<w:shd w:val="clear" w:fill="FEF08A"/><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(m.group(3)!)}</w:t></w:r>',
         );
       } else if (m.group(4) != null) {
         sb.write(
-          '<w:r><w:rPr><w:strike/><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(m.group(4)!)}</w:t></w:r>',
+          '<w:r><w:rPr>$fontTag<w:b/><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(m.group(4)!)}</w:t></w:r>',
+        );
+      } else if (m.group(5) != null) {
+        sb.write(
+          '<w:r><w:rPr>$fontTag<w:i/><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(m.group(5)!)}</w:t></w:r>',
+        );
+      } else if (m.group(6) != null) {
+        sb.write(
+          '<w:r><w:rPr>$fontTag<w:u w:val="single"/><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(m.group(6)!)}</w:t></w:r>',
+        );
+      } else if (m.group(7) != null) {
+        sb.write(
+          '<w:r><w:rPr>$fontTag<w:strike/><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(m.group(7)!)}</w:t></w:r>',
         );
       }
       idx = m.end;
     }
     if (idx < line.length) {
       sb.write(
-        '<w:r><w:rPr><w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(line.substring(idx))}</w:t></w:r>',
+        '<w:r><w:rPr>$fontTag<w:sz w:val="$szVal"/></w:rPr><w:t xml:space="preserve">${_xmlEsc(line.substring(idx))}</w:t></w:r>',
       );
     }
     return sb.toString();
@@ -402,6 +721,20 @@ abstract final class DocumentEngine {
 
   static String _inlineMarkdownToHtml(String text) {
     return _xmlEsc(text)
+        .replaceAllMapped(RegExp(r'==([a-zA-Z]+):(.+?)=='), (m) {
+          final hex = (OfficeDocument.highlightHexForTag(m.group(1)!) & 0xFFFFFF)
+              .toRadixString(16)
+              .padLeft(6, '0');
+          return '<mark style="background:#$hex">${m.group(2)}</mark>';
+        })
+        .replaceAllMapped(
+          RegExp(r'==(.+?)=='),
+          (m) => '<mark style="background:#fef08a">${m.group(1)}</mark>',
+        )
+        .replaceAllMapped(
+          RegExp(r'\[([^\]]+)\]\(([^)]+)\)'),
+          (m) => '<a href="${m.group(2)}">${m.group(1)}</a>',
+        )
         .replaceAllMapped(RegExp(r'\*\*(.+?)\*\*'), (m) => '<strong>${m.group(1)}</strong>')
         .replaceAllMapped(RegExp(r'\*(.+?)\*'), (m) => '<em>${m.group(1)}</em>')
         .replaceAllMapped(RegExp(r'__(.+?)__'), (m) => '<u>${m.group(1)}</u>')
@@ -409,6 +742,9 @@ abstract final class DocumentEngine {
   }
 
   static String _stripInlineMarkers(String s) => s
+      .replaceAllMapped(RegExp(r'==[a-zA-Z]+:(.+?)=='), (m) => m.group(1)!)
+      .replaceAllMapped(RegExp(r'==(.+?)=='), (m) => m.group(1)!)
+      .replaceAllMapped(RegExp(r'\[([^\]]+)\]\(([^)]+)\)'), (m) => m.group(1)!)
       .replaceAll('**', '')
       .replaceAll('__', '')
       .replaceAll('~~', '')

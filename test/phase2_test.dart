@@ -179,5 +179,50 @@ void main() {
         throwsException,
       );
     });
+
+    test('exports fonts, highlighter colors, tables, checklists, and flags repeated words', () async {
+      final doc = OfficeDocument(
+        title: 'Styled',
+        fontFamily: 'Georgia',
+        alignment: DocAlign.center,
+        lineSpacing: 1.6,
+        content:
+            '# Title\nThis is ==green:important== and the the test.\n- [x] Done\n| A | B |\n| --- | --- |\n| 1 | 2 |',
+      );
+      expect(doc.findWritingIssues().any((i) => i.contains('the the')), isTrue);
+
+      final html = DocumentEngine.exportHtml(doc);
+      expect(html, contains('Georgia'));
+      expect(html, contains('<mark style="background:#bbf7d0">important</mark>'));
+      expect(html, contains('<table>'));
+      expect(html, contains('text-align:center'));
+
+      final docx = DocumentEngine.exportDocx(doc);
+      expect(docx.length, greaterThan(200));
+
+      final pdf = await DocumentEngine.exportPdf(doc);
+      expect(PdfEngine.inspect(pdf).pageCount, 1);
+    });
+
+    test('CellStyleData round-trips fonts, fills, underline, and strikethrough', () {
+      const style = CellStyleData(
+        bold: true,
+        underline: true,
+        strikethrough: true,
+        fontFamily: 'Times',
+        fontSize: 16,
+        bgColorHex: 0xFFFEF08A,
+        textColorHex: 0xFF1D4ED8,
+        align: CellAlign.center,
+      );
+      final restored = CellStyleData.fromMap(style.toMap());
+      expect(restored.fontFamily, 'Times');
+      expect(restored.fontSize, 16);
+      expect(restored.underline, isTrue);
+      expect(restored.strikethrough, isTrue);
+      expect(restored.bgColorHex, 0xFFFEF08A);
+      expect(restored.textColorHex, 0xFF1D4ED8);
+      expect(restored.align, CellAlign.center);
+    });
   });
 }
