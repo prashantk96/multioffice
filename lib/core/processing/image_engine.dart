@@ -125,8 +125,33 @@ class DocumentEnhanceRequest {
   });
 }
 
+class DocumentDetectResult {
+  /// Normalized corners in clockwise order: TL, TR, BR, BL.
+  final List<NormalizedPoint> corners;
+  final bool detected;
+  final double areaRatio;
+
+  const DocumentDetectResult({
+    required this.corners,
+    required this.detected,
+    required this.areaRatio,
+  });
+
+  static const fullFrame = DocumentDetectResult(
+    corners: [
+      NormalizedPoint(0, 0),
+      NormalizedPoint(1, 0),
+      NormalizedPoint(1, 1),
+      NormalizedPoint(0, 1),
+    ],
+    detected: false,
+    areaRatio: 1.0,
+  );
+}
+
 /// Pure-Dart, isolate-friendly image processing engine for resizing,
-/// target-KB compression, 4-corner perspective warp, and document filters.
+/// target-KB compression, automatic document detection, 4-corner perspective
+/// warp, and document filters.
 abstract final class ImageEngine {
   static img.Image _decodeOrThrow(Uint8List bytes) {
     if (bytes.isEmpty) {
@@ -139,6 +164,269 @@ abstract final class ImageEngine {
       );
     }
     return img.bakeOrientation(decoded);
+  }
+
+  /// Automatically detects the 4 corners (`TL, TR, BR, BL`) of a document
+  /// sheet against a contrasting background (runs in background isolate).
+  static Future<DocumentDetectResult> detectDocumentCorners(
+    Uint8List bytes,
+  ) async {
+    if (kIsWeb) return _detectDocumentCornersSync(bytes);
+    return compute(_detectDocumentCornersSync, bytes);
+  }
+
+  static DocumentDetectResult _detectDocumentCornersSync(Uint8List bytes) {
+    final src = _decodeOrThrow(bytes);
+    const maxDim = 240;
+    final scale = maxDim / math.max(src.width, src.height);
+    final work = scale < 1.0
+        ? img.copyResize(
+            src,
+            width: math.max(24, (src.width * scale).round()),
+            height: math.max(24, (src.height * scale).round()),
+            interpolation: img.Interpolation.average,
+          )
+        : src;
+
+    final w = work.width;
+    final h = work.height;
+    final n = w * h;
+    final luma = Float32List(n);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final px = work.getPixel(x, y);
+        luma[y * w + x] = 0.299 * px.r + 0.587 * px.g + 0.114 * px.b;
+      }
+    }
+
+    // Light 3x3 box blur to suppress paper grain and table texture noise.
+    final smooth = Float32List(n);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var sum = 0.0;
+        var cnt = 0;
+        for (var dy = -1; dy <= 1; dy++) {
+          final ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (var dx = -1; dx <= 1; dx++) {
+            final nx = x + dx;
+            if (nx < 0 || nx >= w) continue;
+            sum += luma[ny * w + nx];
+            cnt++;
+          }
+        }
+        smooth[y * w + x] = sum / cnt;
+      }
+    }
+
+    // Estimate outer border background luminance vs center document luminance.
+    final bx = math.max(2, (w * 0.04).round());
+    final by = math.max(2, (h * 0.04).round());
+    var borderSum = 0.0;
+    var borderCnt = 0;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        if (x < bx || x >= w - bx || y < by || y >= h - by) {
+          borderSum += smooth[y * w + x];
+          borderCnt++;
+        }
+      }
+    }
+    final borderMean = borderCnt > 0 ? borderSum / borderCnt : 0.0;
+
+    final cx0 = (w * 0.30).round();
+    final cx1 = (w * 0.70).round();
+    final cy0 = (h * 0.30).round();
+    final cy1 = (h * 0.70).round();
+    var centerSum = 0.0;
+    var centerCnt = 0;
+    for (var y = cy0; y < cy1; y++) {
+      for (var x = cx0; x < cx1; x++) {
+        centerSum += smooth[y * w + x];
+        centerCnt++;
+      }
+    }
+    final centerMean = centerCnt > 0 ? centerSum / centerCnt : borderMean;
+
+    // Strategy A: Foreground luminance segmentation (white page on dark desk or dark card on white table).
+    final diff = centerMean - borderMean;
+    if (diff.abs() >= 22) {
+      final isBrightDoc = diff > 0;
+      final threshold = borderMean + diff * 0.45;
+      final mask = Uint8List(n);
+      for (var i = 0; i < n; i++) {
+        mask[i] = isBrightDoc
+            ? (smooth[i] >= threshold ? 1 : 0)
+            : (smooth[i] <= threshold ? 1 : 0);
+      }
+
+      // BFS from the center-most foreground pixel to isolate the main sheet.
+      var seed = (h ~/ 2) * w + (w ~/ 2);
+      if (mask[seed] == 0) {
+        var found = false;
+        for (var y = cy0; y < cy1 && !found; y++) {
+          for (var x = cx0; x < cx1 && !found; x++) {
+            if (mask[y * w + x] == 1) {
+              seed = y * w + x;
+              found = true;
+            }
+          }
+        }
+      }
+
+      if (mask[seed] == 1) {
+        final visited = Uint8List(n);
+        final queue = <int>[seed];
+        visited[seed] = 1;
+        final boundary = <(int, int)>[];
+        var area = 0;
+
+        for (var qi = 0; qi < queue.length; qi++) {
+          final cur = queue[qi];
+          final x = cur % w;
+          final y = cur ~/ w;
+          area++;
+
+          var isEdge = false;
+          void visit(int nx, int ny) {
+            if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
+              isEdge = true;
+              return;
+            }
+            final ni = ny * w + nx;
+            if (mask[ni] == 0) {
+              isEdge = true;
+            } else if (visited[ni] == 0) {
+              visited[ni] = 1;
+              queue.add(ni);
+            }
+          }
+
+          visit(x - 1, y);
+          visit(x + 1, y);
+          visit(x, y - 1);
+          visit(x, y + 1);
+          if (isEdge) boundary.add((x, y));
+        }
+
+        final blobRatio = area / n;
+        if (blobRatio >= 0.14 && blobRatio <= 0.96 && boundary.length >= 24) {
+          final quad = _extremalQuad(boundary, w, h);
+          if (quad != null) return quad;
+        }
+      }
+    }
+
+    // Strategy B: Sobel strong-edge fallback when luminance contrast is subtle.
+    final edgePts = <(int, int)>[];
+    final mags = Float32List(n);
+    var magSum = 0.0;
+    var magCnt = 0;
+    for (var y = 2; y < h - 2; y++) {
+      for (var x = 2; x < w - 2; x++) {
+        final gx = -smooth[(y - 1) * w + (x - 1)] +
+            smooth[(y - 1) * w + (x + 1)] -
+            2 * smooth[y * w + (x - 1)] +
+            2 * smooth[y * w + (x + 1)] -
+            smooth[(y + 1) * w + (x - 1)] +
+            smooth[(y + 1) * w + (x + 1)];
+        final gy = -smooth[(y - 1) * w + (x - 1)] -
+            2 * smooth[(y - 1) * w + x] -
+            smooth[(y - 1) * w + (x + 1)] +
+            smooth[(y + 1) * w + (x - 1)] +
+            2 * smooth[(y + 1) * w + x] +
+            smooth[(y + 1) * w + (x + 1)];
+        final m = gx.abs() + gy.abs();
+        mags[y * w + x] = m;
+        magSum += m;
+        magCnt++;
+      }
+    }
+    final avgMag = magCnt > 0 ? magSum / magCnt : 0.0;
+    final edgeThresh = math.max(55.0, avgMag * 3.2);
+    for (var y = 2; y < h - 2; y++) {
+      for (var x = 2; x < w - 2; x++) {
+        if (mags[y * w + x] >= edgeThresh) {
+          edgePts.add((x, y));
+        }
+      }
+    }
+    if (edgePts.length >= 40) {
+      final quad = _extremalQuad(edgePts, w, h);
+      if (quad != null) return quad;
+    }
+
+    return DocumentDetectResult.fullFrame;
+  }
+
+  static DocumentDetectResult? _extremalQuad(
+    List<(int, int)> pts,
+    int w,
+    int h,
+  ) {
+    var tl = pts.first;
+    var tr = pts.first;
+    var br = pts.first;
+    var bl = pts.first;
+    var minSum = tl.$1 + tl.$2;
+    var maxSum = minSum;
+    var maxDiff = tl.$1 - tl.$2;
+    var minDiff = maxDiff;
+
+    for (final p in pts) {
+      final s = p.$1 + p.$2;
+      final d = p.$1 - p.$2;
+      if (s < minSum) {
+        minSum = s;
+        tl = p;
+      }
+      if (s > maxSum) {
+        maxSum = s;
+        br = p;
+      }
+      if (d > maxDiff) {
+        maxDiff = d;
+        tr = p;
+      }
+      if (d < minDiff) {
+        minDiff = d;
+        bl = p;
+      }
+    }
+
+    final norm = [
+      NormalizedPoint((tl.$1 / (w - 1)).clamp(0.0, 1.0), (tl.$2 / (h - 1)).clamp(0.0, 1.0)),
+      NormalizedPoint((tr.$1 / (w - 1)).clamp(0.0, 1.0), (tr.$2 / (h - 1)).clamp(0.0, 1.0)),
+      NormalizedPoint((br.$1 / (w - 1)).clamp(0.0, 1.0), (br.$2 / (h - 1)).clamp(0.0, 1.0)),
+      NormalizedPoint((bl.$1 / (w - 1)).clamp(0.0, 1.0), (bl.$2 / (h - 1)).clamp(0.0, 1.0)),
+    ];
+
+    final area = _polygonArea(norm);
+    if (area < 0.14 || area > 0.96) return null;
+
+    final topSpan = (norm[1].x - norm[0].x).abs();
+    final botSpan = (norm[2].x - norm[3].x).abs();
+    final leftSpan = (norm[3].y - norm[0].y).abs();
+    final rightSpan = (norm[2].y - norm[1].y).abs();
+    if (topSpan < 0.25 || botSpan < 0.25 || leftSpan < 0.25 || rightSpan < 0.25) {
+      return null;
+    }
+
+    return DocumentDetectResult(
+      corners: norm,
+      detected: true,
+      areaRatio: area,
+    );
+  }
+
+  static double _polygonArea(List<NormalizedPoint> pts) {
+    var sum = 0.0;
+    for (var i = 0; i < pts.length; i++) {
+      final a = pts[i];
+      final b = pts[(i + 1) % pts.length];
+      sum += a.x * b.y - b.x * a.y;
+    }
+    return sum.abs() * 0.5;
   }
 
   /// Reads image dimensions without re-encoding.

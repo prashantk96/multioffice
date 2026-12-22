@@ -224,5 +224,32 @@ void main() {
       expect(restored.textColorHex, 0xFF1D4ED8);
       expect(restored.align, CellAlign.center);
     });
+
+    test('FormulaEngine.shiftFormulaReferences respects absolute \$ anchors', () {
+      expect(
+        FormulaEngine.shiftFormulaReferences('=B2-C2', 2, 1),
+        '=C4-D4',
+      );
+      expect(
+        FormulaEngine.shiftFormulaReferences(r'=$B$2+C$3-$D4', 2, 1),
+        r'=$B$2+D$3-$D6',
+      );
+      expect(
+        FormulaEngine.shiftFormulaReferences('=SUM(B2:B6)', 1, 0),
+        '=SUM(B3:B7)',
+      );
+    });
+
+    test('SheetData merges and unmerges ranges cleanly', () {
+      final sheet = SheetData(name: 'S1');
+      sheet.mergeSelection(0, 0, 0, 2);
+      final m = sheet.mergeFor(0, 1);
+      expect(m, isNotNull);
+      expect(m!.colSpan, 3);
+      expect(m.isAnchor(0, 0), isTrue);
+      expect(m.isAnchor(0, 1), isFalse);
+      sheet.unmergeSelection(0, 0, 0, 2);
+      expect(sheet.mergeFor(0, 1), isNull);
+    });
   });
 }

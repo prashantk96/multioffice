@@ -1,20 +1,47 @@
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/spreadsheet_engine.dart';
 import '../../../core/utils/formatters.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
-/// Enhanced Excel-style Spreadsheet Editor backed by [FormulaEngine] with
-/// fonts, font sizes, 9 highlighter fill colors, 8 text colors, underline,
-/// strikethrough, alignment, AutoSum, Sort A-Z/Z-A, Autofill Down (with
-/// relative formula shifting), Conditional Highlighting, Dropdown Validation,
-/// Row/Col Insert & Delete, Column Width resize, Freeze Header, Live Column
-/// Stats bar, undo/redo, find & replace, 7 templates, and XLSX/CSV/TSV/PDF export.
+class _ClipboardRange {
+  final int originRow;
+  final int originCol;
+  final int height;
+  final int width;
+  final Map<String, CellData> cells; // keyed by "dr,dc"
+  final bool isCut;
+
+  const _ClipboardRange({
+    required this.originRow,
+    required this.originCol,
+    required this.height,
+    required this.width,
+    required this.cells,
+    required this.isCut,
+  });
+}
+
+/// Google Sheets / Microsoft Excel-style Spreadsheet Editor with:
+/// - Synchronized sticky row & column headers (true freeze)
+/// - Draggable column width resize handles
+/// - Range selection (tap col/row headers, long-press/extend, Select All)
+/// - Direct inline cell editing (double-tap or tap active cell)
+/// - Tap-to-insert cell references while typing formulas (`=SUM(`)
+/// - Copy / Cut / Paste with relative formula shifting (`$` anchors respected)
+/// - Merge & Unmerge cells
+/// - Live formula preview & error explanations
+/// - Built-in Bar & Line Quick Charts
+/// - Live row search/filter bar
+/// - Keyboard navigation & shortcuts (Arrows, Enter, Tab, Delete, Ctrl+C/X/V/Z/Y)
+/// - Fonts, 9 fill highlighters, 8 text colors, B/I/U/S, borders, alignment,
+///   number formats, AutoSum, Sort A-Z/Z-A, Autofill Down, Conditional Rules,
+///   Dropdown Validation, 7 templates, and XLSX/CSV/TSV/PDF I/O.
 class SpreadsheetEditorView extends StatefulWidget {
   const SpreadsheetEditorView({super.key});
 
@@ -27,22 +54,85 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
   late WorkbookData _workbook;
   late FormulaEngine _engine;
   int _sheetIndex = 0;
+
+  // Selection range (anchor -> end)
   int _selRow = 0;
   int _selCol = 0;
-  final _formulaCtrl = TextEditingController();
+  int _endRow = 0;
+  int _endCol = 0;
 
+  // Inline editing state
+  bool _inlineEditing = false;
+  final _formulaCtrl = TextEditingController();
+  final _inlineCtrl = TextEditingController();
+  final _formulaFocus = FocusNode();
+  final _inlineFocus = FocusNode();
+  final _gridFocus = FocusNode();
+
+  // Synchronized scroll controllers for sticky headers
+  final _hHeaderScroll = ScrollController();
+  final _hBodyScroll = ScrollController();
+  final _vHeaderScroll = ScrollController();
+  final _vBodyScroll = ScrollController();
+  bool _syncingH = false;
+  bool _syncingV = false;
+
+  // Clipboard, filter & undo/redo
+  _ClipboardRange? _clipboard;
+  bool _showFilterBar = false;
+  String _filterQuery = '';
   final List<WorkbookData> _undoStack = [];
   final List<WorkbookData> _redoStack = [];
   bool _busy = false;
 
+  static const double _rowHeaderW = 46;
+  static const double _colHeaderH = 32;
+  static const double _defaultColW = 114;
+  static const double _defaultRowH = 36;
+
   SheetData get _sheet => _workbook.sheets[_sheetIndex];
+
+  int get _minR => math.min(_selRow, _endRow);
+  int get _maxR => math.max(_selRow, _endRow);
+  int get _minC => math.min(_selCol, _endCol);
+  int get _maxC => math.max(_selCol, _endCol);
+  bool get _hasMultiSelection => _minR != _maxR || _minC != _maxC;
+
+  String get _selectionLabel => _hasMultiSelection
+      ? '${SheetData.cellRef(_minR, _minC)}:${SheetData.cellRef(_maxR, _maxC)}'
+      : SheetData.cellRef(_selRow, _selCol);
 
   @override
   void initState() {
     super.initState();
-    _workbook = SpreadsheetIO.templates.first.$3(); // Default: Monthly Budget
+    _workbook = SpreadsheetIO.templates.first.$3();
     _engine = FormulaEngine(_workbook);
     _syncFormulaBar();
+
+    _hBodyScroll.addListener(() {
+      if (_syncingH || !_hHeaderScroll.hasClients) return;
+      _syncingH = true;
+      _hHeaderScroll.jumpTo(_hBodyScroll.offset);
+      _syncingH = false;
+    });
+    _hHeaderScroll.addListener(() {
+      if (_syncingH || !_hBodyScroll.hasClients) return;
+      _syncingH = true;
+      _hBodyScroll.jumpTo(_hHeaderScroll.offset);
+      _syncingH = false;
+    });
+    _vBodyScroll.addListener(() {
+      if (_syncingV || !_vHeaderScroll.hasClients) return;
+      _syncingV = true;
+      _vHeaderScroll.jumpTo(_vBodyScroll.offset);
+      _syncingV = false;
+    });
+    _vHeaderScroll.addListener(() {
+      if (_syncingV || !_vBodyScroll.hasClients) return;
+      _syncingV = true;
+      _vBodyScroll.jumpTo(_vHeaderScroll.offset);
+      _syncingV = false;
+    });
 
     final args = Get.arguments;
     if (args is Map && args['file'] is FileItem) {
@@ -53,12 +143,20 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
   @override
   void dispose() {
     _formulaCtrl.dispose();
+    _inlineCtrl.dispose();
+    _formulaFocus.dispose();
+    _inlineFocus.dispose();
+    _gridFocus.dispose();
+    _hHeaderScroll.dispose();
+    _hBodyScroll.dispose();
+    _vHeaderScroll.dispose();
+    _vBodyScroll.dispose();
     super.dispose();
   }
 
   void _pushUndo() {
     _undoStack.add(_workbook.deepCopy());
-    if (_undoStack.length > 30) _undoStack.removeAt(0);
+    if (_undoStack.length > 35) _undoStack.removeAt(0);
     _redoStack.clear();
   }
 
@@ -69,6 +167,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
       _workbook = _undoStack.removeLast();
       _engine = FormulaEngine(_workbook);
       _sheetIndex = _sheetIndex.clamp(0, _workbook.sheets.length - 1);
+      _inlineEditing = false;
       _syncFormulaBar();
     });
   }
@@ -80,6 +179,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
       _workbook = _redoStack.removeLast();
       _engine = FormulaEngine(_workbook);
       _sheetIndex = _sheetIndex.clamp(0, _workbook.sheets.length - 1);
+      _inlineEditing = false;
       _syncFormulaBar();
     });
   }
@@ -88,32 +188,240 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
     _formulaCtrl.text = _sheet.getCell(_selRow, _selCol).raw;
   }
 
-  void _selectCell(int r, int c) {
+  bool _isFormulaEditMode() {
+    final activeText = _inlineEditing ? _inlineCtrl.text : _formulaCtrl.text;
+    final focused = _inlineEditing || _formulaFocus.hasFocus;
+    if (!focused || !activeText.trimLeft().startsWith('=')) return false;
+    final trimmed = activeText.trimRight();
+    if (trimmed.isEmpty) return false;
+    final last = trimmed[trimmed.length - 1];
+    return '=(,+-*/^&<>:'.contains(last);
+  }
+
+  void _insertRefIntoFormula(int r, int c) {
+    final ref = SheetData.cellRef(r, c);
+    final ctrl = _inlineEditing ? _inlineCtrl : _formulaCtrl;
+    final sel = ctrl.selection;
+    final text = ctrl.text;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final next = text.replaceRange(start, end, ref);
     setState(() {
-      _selRow = r;
-      _selCol = c;
-      _syncFormulaBar();
+      ctrl.text = next;
+      ctrl.selection = TextSelection.collapsed(offset: start + ref.length);
+      if (_inlineEditing) {
+        _formulaCtrl.text = next;
+      }
     });
   }
 
-  void _commitFormulaBar() {
+  void _onCellTap(int r, int c) {
+    final merge = _sheet.mergeFor(r, c);
+    final ar = merge?.startRow ?? r;
+    final ac = merge?.startCol ?? c;
+
+    // Google Sheets / Excel tap-to-reference while composing a formula.
+    if (_isFormulaEditMode()) {
+      _insertRefIntoFormula(ar, ac);
+      return;
+    }
+
+    if (_inlineEditing) {
+      _commitInlineEdit(moveDown: false);
+    }
+
+    // Second tap on active cell opens direct inline editor.
+    if (ar == _selRow && ac == _selCol && !_hasMultiSelection) {
+      _startInlineEdit();
+      return;
+    }
+
+    setState(() {
+      _selRow = ar;
+      _selCol = ac;
+      _endRow = merge?.endRow ?? ar;
+      _endCol = merge?.endCol ?? ac;
+      _syncFormulaBar();
+    });
+    _gridFocus.requestFocus();
+  }
+
+  void _extendSelectionTo(int r, int c) {
+    setState(() {
+      _endRow = r.clamp(0, _sheet.rows - 1);
+      _endCol = c.clamp(0, _sheet.cols - 1);
+    });
+  }
+
+  void _startInlineEdit() {
+    final raw = _sheet.getCell(_selRow, _selCol).raw;
+    setState(() {
+      _inlineEditing = true;
+      _inlineCtrl.text = raw;
+      _formulaCtrl.text = raw;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_inlineFocus.canRequestFocus) _inlineFocus.requestFocus();
+      _inlineCtrl.selection = TextSelection.collapsed(
+        offset: _inlineCtrl.text.length,
+      );
+    });
+  }
+
+  void _commitInlineEdit({bool moveDown = true, bool moveRight = false}) {
+    if (!_inlineEditing) return;
+    final nextVal = _inlineCtrl.text;
+    final prevVal = _sheet.getCell(_selRow, _selCol).raw;
+    if (nextVal != prevVal) {
+      _pushUndo();
+      _sheet.setRaw(_selRow, _selCol, nextVal);
+      _engine.invalidate();
+    }
+    setState(() {
+      _inlineEditing = false;
+      if (moveDown && _selRow + 1 < _sheet.rows) {
+        _selRow += 1;
+        _endRow = _selRow;
+      } else if (moveRight && _selCol + 1 < _sheet.cols) {
+        _selCol += 1;
+        _endCol = _selCol;
+      }
+      _syncFormulaBar();
+    });
+    _gridFocus.requestFocus();
+  }
+
+  void _commitFormulaBar({bool moveDown = false}) {
     _pushUndo();
     setState(() {
       _sheet.setRaw(_selRow, _selCol, _formulaCtrl.text);
       _engine.invalidate();
+      _inlineEditing = false;
+      if (moveDown && _selRow + 1 < _sheet.rows) {
+        _selRow += 1;
+        _endRow = _selRow;
+        _syncFormulaBar();
+      }
+    });
+    _gridFocus.requestFocus();
+  }
+
+  void _updateSelectionStyle(CellStyleData Function(CellStyleData s) updater) {
+    _pushUndo();
+    setState(() {
+      for (var r = _minR; r <= _maxR; r++) {
+        for (var c = _minC; c <= _maxC; c++) {
+          final cur = _sheet.getCell(r, c).style;
+          _sheet.setStyle(r, c, updater(cur));
+        }
+      }
     });
   }
 
-  void _updateCellStyle(CellStyleData Function(CellStyleData s) updater) {
+  void _clearSelectionContents() {
     _pushUndo();
     setState(() {
-      final cur = _sheet.getCell(_selRow, _selCol).style;
-      _sheet.setStyle(_selRow, _selCol, updater(cur));
+      for (var r = _minR; r <= _maxR; r++) {
+        for (var c = _minC; c <= _maxC; c++) {
+          _sheet.setRaw(r, c, '');
+        }
+      }
+      _engine.invalidate();
+      _syncFormulaBar();
+    });
+  }
+
+  void _copySelection({bool cut = false}) {
+    final map = <String, CellData>{};
+    for (var r = _minR; r <= _maxR; r++) {
+      for (var c = _minC; c <= _maxC; c++) {
+        map['${r - _minR},${c - _minC}'] = _sheet.getCell(r, c);
+      }
+    }
+    setState(() {
+      _clipboard = _ClipboardRange(
+        originRow: _minR,
+        originCol: _minC,
+        height: _maxR - _minR + 1,
+        width: _maxC - _minC + 1,
+        cells: map,
+        isCut: cut,
+      );
+    });
+    // Also mirror plain text TSV to system clipboard.
+    final lines = <String>[];
+    for (var r = _minR; r <= _maxR; r++) {
+      final rowVals = <String>[];
+      for (var c = _minC; c <= _maxC; c++) {
+        rowVals.add(_sheet.getCell(r, c).raw);
+      }
+      lines.add(rowVals.join('\t'));
+    }
+    Clipboard.setData(ClipboardData(text: lines.join('\n')));
+    Get.snackbar(
+      cut ? 'Cut' : 'Copied',
+      '$_selectionLabel ready to paste (formulas auto-adjust).',
+      duration: const Duration(seconds: 2),
+    );
+  }
+
+  void _pasteClipboard() {
+    final clip = _clipboard;
+    if (clip == null) {
+      Get.snackbar('Clipboard Empty', 'Copy or cut a cell/range first.');
+      return;
+    }
+    _pushUndo();
+    final dRow = _selRow - clip.originRow;
+    final dCol = _selCol - clip.originCol;
+    setState(() {
+      if (clip.isCut) {
+        for (var dr = 0; dr < clip.height; dr++) {
+          for (var dc = 0; dc < clip.width; dc++) {
+            _sheet.setRaw(clip.originRow + dr, clip.originCol + dc, '');
+          }
+        }
+      }
+      for (var dr = 0; dr < clip.height; dr++) {
+        for (var dc = 0; dc < clip.width; dc++) {
+          final src = clip.cells['$dr,$dc'];
+          if (src == null) continue;
+          final destR = _selRow + dr;
+          final destC = _selCol + dc;
+          final raw = src.isFormula && !clip.isCut
+              ? FormulaEngine.shiftFormulaReferences(src.raw, dRow, dCol)
+              : src.raw;
+          _sheet.cells[SheetData.key(destR, destC)] = src.copyWith(raw: raw);
+          if (destR >= _sheet.rows) _sheet.rows = destR + 5;
+          if (destC >= _sheet.cols) _sheet.cols = destC + 2;
+        }
+      }
+      _endRow = _selRow + clip.height - 1;
+      _endCol = _selCol + clip.width - 1;
+      if (clip.isCut) _clipboard = null;
+      _engine.invalidate();
+      _syncFormulaBar();
+    });
+  }
+
+  void _toggleMerge() {
+    final existing = _sheet.mergeFor(_selRow, _selCol);
+    _pushUndo();
+    setState(() {
+      if (existing != null) {
+        _sheet.unmergeSelection(_minR, _minC, _maxR, _maxC);
+      } else if (_hasMultiSelection) {
+        _sheet.mergeSelection(_minR, _minC, _maxR, _maxC);
+      } else {
+        Get.snackbar(
+          'Merge Cells',
+          'Select 2+ cells (long-press a corner cell or tap a column/row header) to merge.',
+        );
+      }
     });
   }
 
   void _autoSum() {
-    // Find contiguous numeric rows directly above the selected cell.
     var endR = _selRow - 1;
     if (endR < 0) return;
     var startR = endR;
@@ -142,7 +450,6 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
     });
   }
 
-  /// Sorts data rows by the active column (preserves header row if frozen).
   void _sortActiveColumn({required bool ascending}) {
     final startRow = _sheet.freezeHeader ? 1 : 0;
     final usedRows = <int>[];
@@ -153,8 +460,11 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
     if (usedRows.length < 2) return;
     final maxR = usedRows.reduce(math.max);
 
-    final rowSnapshots = <({int origR, Object? sortKey, Map<int, CellData> data})>[];
+    final rowSnapshots = <({Object? sortKey, Map<int, CellData> data})>[];
     for (var r = startRow; r <= maxR; r++) {
+      final firstLabel = _sheet.getCell(r, 0).raw.trim().toLowerCase();
+      // Keep summary rows anchored at bottom.
+      if (firstLabel == 'total' || firstLabel == 'status') continue;
       final rowMap = <int, CellData>{};
       for (var c = 0; c < _sheet.cols; c++) {
         final cd = _sheet.cells[SheetData.key(r, c)];
@@ -162,7 +472,6 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
       }
       if (rowMap.isEmpty) continue;
       rowSnapshots.add((
-        origR: r,
         sortKey: _engine.evaluate(_sheet, r, _selCol),
         data: rowMap,
       ));
@@ -171,14 +480,24 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
     rowSnapshots.sort((a, b) {
       final av = a.sortKey;
       final bv = b.sortKey;
-      int cmp;
-      if (av is num && bv is num) {
-        cmp = av.compareTo(bv);
-      } else {
-        cmp = av.toString().toLowerCase().compareTo(bv.toString().toLowerCase());
-      }
+      final cmp = (av is num && bv is num)
+          ? av.compareTo(bv)
+          : av.toString().toLowerCase().compareTo(bv.toString().toLowerCase());
       return ascending ? cmp : -cmp;
     });
+
+    final footerSnapshots = <Map<int, CellData>>[];
+    for (var r = startRow; r <= maxR; r++) {
+      final firstLabel = _sheet.getCell(r, 0).raw.trim().toLowerCase();
+      if (firstLabel == 'total' || firstLabel == 'status') {
+        final rowMap = <int, CellData>{};
+        for (var c = 0; c < _sheet.cols; c++) {
+          final cd = _sheet.cells[SheetData.key(r, c)];
+          if (cd != null) rowMap[c] = cd;
+        }
+        footerSnapshots.add(rowMap);
+      }
+    }
 
     _pushUndo();
     setState(() {
@@ -187,22 +506,24 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
           _sheet.cells.remove(SheetData.key(r, c));
         }
       }
-      for (var i = 0; i < rowSnapshots.length; i++) {
-        final destR = startRow + i;
-        for (final entry in rowSnapshots[i].data.entries) {
-          _sheet.cells[SheetData.key(destR, entry.key)] = entry.value;
+      var cursor = startRow;
+      for (final snap in rowSnapshots) {
+        for (final entry in snap.data.entries) {
+          _sheet.cells[SheetData.key(cursor, entry.key)] = entry.value;
         }
+        cursor++;
+      }
+      for (final snap in footerSnapshots) {
+        for (final entry in snap.entries) {
+          _sheet.cells[SheetData.key(cursor, entry.key)] = entry.value;
+        }
+        cursor++;
       }
       _engine.invalidate();
       _syncFormulaBar();
     });
-    Get.snackbar(
-      'Sorted',
-      'Column ${SheetData.colLabel(_selCol)} sorted ${ascending ? "A → Z" : "Z → A"}.',
-    );
   }
 
-  /// Autofills selected cell down N rows, shifting relative row references in formulas.
   Future<void> _showAutofillDialog() async {
     var count = 3;
     final srcCell = _sheet.getCell(_selRow, _selCol);
@@ -222,14 +543,14 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
               Slider(
                 value: count.toDouble(),
                 min: 1,
-                max: 15,
-                divisions: 14,
+                max: 20,
+                divisions: 19,
                 onChanged: (v) => setDlg(() => count = v.round()),
               ),
               Text(
                 srcCell.isFormula
-                    ? 'Relative row numbers in formula will increment automatically.'
-                    : 'Copies value & style (numbers increment by +1).',
+                    ? 'Relative references shift automatically (use \$ to lock).'
+                    : 'Copies style; numbers increment by +1.',
                 style: const TextStyle(fontSize: 12),
               ),
             ],
@@ -253,22 +574,13 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
       final asNum = double.tryParse(srcCell.raw.trim());
       for (var step = 1; step <= count; step++) {
         final destR = _selRow + step;
-        String nextRaw;
-        if (srcCell.isFormula) {
-          nextRaw = srcCell.raw.replaceAllMapped(
-            RegExp(r'([A-Za-z]+)(\d+)'),
-            (m) {
-              final colPart = m.group(1)!;
-              final rowNum = int.parse(m.group(2)!);
-              return '$colPart${rowNum + step}';
-            },
-          );
-        } else if (asNum != null) {
-          final v = asNum + step;
-          nextRaw = v == v.roundToDouble() ? '${v.toInt()}' : '$v';
-        } else {
-          nextRaw = srcCell.raw;
-        }
+        final nextRaw = srcCell.isFormula
+            ? FormulaEngine.shiftFormulaReferences(srcCell.raw, step, 0)
+            : (asNum != null
+                ? ((asNum + step) == (asNum + step).roundToDouble()
+                    ? '${(asNum + step).toInt()}'
+                    : '${asNum + step}')
+                : srcCell.raw);
         _sheet.setRaw(destR, _selCol, nextRaw);
         _sheet.setStyle(destR, _selCol, srcCell.style);
       }
@@ -276,10 +588,81 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
     });
   }
 
-  /// Applies conditional highlighter fills across the active column.
+  Future<void> _showQuickChartDialog() async {
+    final startR = _sheet.freezeHeader ? 1 : 0;
+    final valCol = _selCol == 0 ? 1 : _selCol;
+    final items = <({String label, double value})>[];
+    for (var r = startR; r < _sheet.rows; r++) {
+      final lbl = _engine.evaluate(_sheet, r, 0).toString().trim();
+      final lower = lbl.toLowerCase();
+      if (lbl.isEmpty || lower == 'total' || lower == 'status') continue;
+      final val = _engine.evaluate(_sheet, r, valCol);
+      if (val is num) {
+        items.add((label: lbl, value: val.toDouble()));
+      }
+    }
+    if (items.isEmpty) {
+      Get.snackbar(
+        'Quick Chart',
+        'Select a numeric column with row labels in Column A to generate a chart.',
+      );
+      return;
+    }
+
+    var chartKind = 'Bar';
+    final colTitle = _sheet.getCell(0, valCol).raw.isEmpty
+        ? 'Column ${SheetData.colLabel(valCol)}'
+        : _sheet.getCell(0, valCol).raw;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Chart — $colTitle'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'Bar', label: Text('Bar')),
+                    ButtonSegment(value: 'Line', label: Text('Line')),
+                  ],
+                  selected: {chartKind},
+                  onSelectionChanged: (s) => setDlg(() => chartKind = s.first),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 220,
+                  width: double.infinity,
+                  child: CustomPaint(
+                    painter: _SheetChartPainter(
+                      items: items,
+                      isLine: chartKind == 'Line',
+                      primary: Theme.of(ctx).colorScheme.primary,
+                      textColor: Theme.of(ctx).colorScheme.onSurface,
+                      gridColor: Theme.of(ctx).colorScheme.outlineVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _showConditionalFormatDialog() async {
     final valCtrl = TextEditingController(text: '0');
-    var mode = 'lt'; // lt, gt, eq
+    var mode = 'lt';
     var fillHex = 0xFFFECACA;
 
     final ok = await showDialog<bool>(
@@ -307,8 +690,6 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                   decoration: const InputDecoration(labelText: 'Threshold / Text'),
                 ),
                 const SizedBox(height: 12),
-                const Text('Highlight Color:', style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -359,21 +740,16 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
           final cell = _sheet.cells[SheetData.key(r, _selCol)];
           if (cell == null) continue;
           final eval = _engine.evaluate(_sheet, r, _selCol);
-          var matched = false;
-          if (mode == 'lt' && eval is num && numCond != null) {
-            matched = eval < numCond;
-          } else if (mode == 'gt' && eval is num && numCond != null) {
-            matched = eval > numCond;
-          } else if (mode == 'eq') {
-            matched = eval.toString().toLowerCase() == rawCond.toLowerCase();
-          }
+          final matched = (mode == 'lt' && eval is num && numCond != null && eval < numCond) ||
+              (mode == 'gt' && eval is num && numCond != null && eval > numCond) ||
+              (mode == 'eq' && eval.toString().toLowerCase() == rawCond.toLowerCase());
           if (matched) {
             _sheet.setStyle(r, _selCol, cell.style.copyWith(bgColorHex: fillHex));
             hits++;
           }
         }
       });
-      Get.snackbar('Conditional Formatting', 'Highlighted $hits cell(s).');
+      Get.snackbar('Conditional Rules', 'Highlighted $hits cell(s).');
     }
     valCtrl.dispose();
   }
@@ -384,7 +760,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Dropdown Options (${SheetData.cellRef(_selRow, _selCol)})'),
+        title: Text('Dropdown Validation ($_selectionLabel)'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -434,9 +810,13 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
           .toList();
       _pushUndo();
       setState(() {
-        final existing = _sheet.getCell(_selRow, _selCol);
-        _sheet.cells[SheetData.key(_selRow, _selCol)] =
-            existing.copyWith(dropdownOptions: opts);
+        for (var r = _minR; r <= _maxR; r++) {
+          for (var c = _minC; c <= _maxC; c++) {
+            final existing = _sheet.getCell(r, c);
+            _sheet.cells[SheetData.key(r, c)] =
+                existing.copyWith(dropdownOptions: opts);
+          }
+        }
       });
     }
     ctrl.dispose();
@@ -453,20 +833,20 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Cell Highlighter / Fill Color',
+                'Cell Fill / Highlighter',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
               ),
               const SizedBox(height: 12),
               Wrap(
-                spacing: 10,
-                runSpacing: 10,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   ActionChip(
                     avatar: const Icon(Icons.format_color_reset_rounded, size: 16),
                     label: const Text('Clear Fill'),
                     onPressed: () {
                       Navigator.pop(ctx);
-                      _updateCellStyle((s) => s.copyWith(clearBg: true));
+                      _updateSelectionStyle((s) => s.copyWith(clearBg: true));
                     },
                   ),
                   ...CellStyleData.fillPresets.map(
@@ -474,7 +854,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                       borderRadius: BorderRadius.circular(12),
                       onTap: () {
                         Navigator.pop(ctx);
-                        _updateCellStyle((s) => s.copyWith(bgColorHex: p.hex));
+                        _updateSelectionStyle((s) => s.copyWith(bgColorHex: p.hex));
                       },
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -496,9 +876,9 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                   ),
                 ],
               ),
-              const Divider(height: 24),
+              const Divider(height: 22),
               const Text(
-                'Cell Text Color',
+                'Text Color',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
               ),
               const SizedBox(height: 10),
@@ -510,14 +890,14 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                     label: const Text('Auto'),
                     onPressed: () {
                       Navigator.pop(ctx);
-                      _updateCellStyle((s) => s.copyWith(clearText: true));
+                      _updateSelectionStyle((s) => s.copyWith(clearText: true));
                     },
                   ),
                   ...CellStyleData.textColorPresets.map(
                     (p) => InkWell(
                       onTap: () {
                         Navigator.pop(ctx);
-                        _updateCellStyle((s) => s.copyWith(textColorHex: p.hex));
+                        _updateSelectionStyle((s) => s.copyWith(textColorHex: p.hex));
                       },
                       child: Container(
                         width: 30,
@@ -565,13 +945,15 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
         final parts = entry.key.split(',');
         final r = int.parse(parts[0]);
         final c = int.parse(parts[1]);
-        if (r == _selRow) continue;
-        shifted[SheetData.key(r > _selRow ? r - 1 : r, c)] = entry.value;
+        if (r >= _minR && r <= _maxR) continue;
+        final offset = r > _maxR ? (_maxR - _minR + 1) : 0;
+        shifted[SheetData.key(r - offset, c)] = entry.value;
       }
       _sheet.cells
         ..clear()
         ..addAll(shifted);
       _engine.invalidate();
+      _endRow = _selRow;
       _syncFormulaBar();
     });
   }
@@ -594,23 +976,28 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
     });
   }
 
-  void _resizeCol(double delta) {
-    setState(() {
-      final cur = _sheet.colWidths[_selCol] ?? 112;
-      _sheet.colWidths[_selCol] = (cur + delta).clamp(64.0, 260.0);
-    });
-  }
-
   void _addSheet() {
     _pushUndo();
     setState(() {
-      final nextNum = _workbook.sheets.length + 1;
-      _workbook.sheets.add(SheetData(name: 'Sheet$nextNum'));
+      _workbook.sheets.add(SheetData(name: 'Sheet${_workbook.sheets.length + 1}'));
       _sheetIndex = _workbook.sheets.length - 1;
       _selRow = 0;
       _selCol = 0;
+      _endRow = 0;
+      _endCol = 0;
       _engine.invalidate();
       _syncFormulaBar();
+    });
+  }
+
+  void _duplicateSheet() {
+    _pushUndo();
+    setState(() {
+      final copy = _sheet.deepCopy();
+      copy.name = '${_sheet.name} Copy';
+      _workbook.sheets.insert(_sheetIndex + 1, copy);
+      _sheetIndex += 1;
+      _engine.invalidate();
     });
   }
 
@@ -622,10 +1009,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
         title: const Text('Rename Sheet'),
         content: TextField(controller: tc, autofocus: true),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, tc.text.trim()),
             child: const Text('Rename'),
@@ -672,8 +1056,10 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
       _workbook = SpreadsheetIO.importXlsx(bytes, title: name.split('.').first);
     } else {
       final delim = lower.endsWith('.tsv') ? '\t' : ',';
-      final raw = utf8.decode(bytes, allowMalformed: true);
-      final sheet = SpreadsheetIO.importDelimited(raw, delimiter: delim);
+      final sheet = SpreadsheetIO.importDelimited(
+        utf8.decode(bytes, allowMalformed: true),
+        delimiter: delim,
+      );
       _workbook = WorkbookData(title: name.split('.').first, sheets: [sheet]);
     }
     _engine = FormulaEngine(_workbook);
@@ -681,6 +1067,8 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
       _sheetIndex = 0;
       _selRow = 0;
       _selCol = 0;
+      _endRow = 0;
+      _endCol = 0;
       _syncFormulaBar();
     });
   }
@@ -709,13 +1097,15 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
         bytes = SpreadsheetIO.exportXlsx(_workbook);
         filename = '$base.xlsx';
       } else if (format == 'csv' || format == 'tsv') {
-        final delim = format == 'tsv' ? '\t' : ',';
-        final text = SpreadsheetIO.exportDelimited(
-          _sheet,
-          _engine,
-          delimiter: delim,
+        bytes = Uint8List.fromList(
+          utf8.encode(
+            SpreadsheetIO.exportDelimited(
+              _sheet,
+              _engine,
+              delimiter: format == 'tsv' ? '\t' : ',',
+            ),
+          ),
         );
-        bytes = Uint8List.fromList(utf8.encode(text));
         filename = '${base}_${_sheet.name}.$format';
       } else {
         bytes = await SpreadsheetIO.exportPdf(_sheet, _engine);
@@ -727,10 +1117,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
         folder: 'Spreadsheets',
         tags: ['spreadsheet', format],
       );
-      Get.snackbar(
-        'Exported',
-        '${saved.name} (${Formatters.fileSize(saved.sizeBytes)})',
-      );
+      Get.snackbar('Exported', '${saved.name} (${Formatters.fileSize(saved.sizeBytes)})');
     } catch (e) {
       Get.snackbar('Export Failed', e.toString());
     } finally {
@@ -764,6 +1151,8 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                     _sheetIndex = 0;
                     _selRow = 0;
                     _selCol = 0;
+                    _endRow = 0;
+                    _endCol = 0;
                     _syncFormulaBar();
                   });
                 },
@@ -785,26 +1174,14 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: findCtrl,
-              decoration: const InputDecoration(labelText: 'Find text'),
-            ),
+            TextField(controller: findCtrl, decoration: const InputDecoration(labelText: 'Find')),
             const SizedBox(height: 10),
-            TextField(
-              controller: repCtrl,
-              decoration: const InputDecoration(labelText: 'Replace with'),
-            ),
+            TextField(controller: repCtrl, decoration: const InputDecoration(labelText: 'Replace with')),
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Replace All'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Replace All')),
         ],
       ),
     );
@@ -812,13 +1189,10 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
       _pushUndo();
       var count = 0;
       setState(() {
-        final keys = _sheet.cells.keys.toList();
-        for (final k in keys) {
+        for (final k in _sheet.cells.keys.toList()) {
           final cell = _sheet.cells[k]!;
           if (cell.raw.contains(findCtrl.text)) {
-            _sheet.cells[k] = cell.copyWith(
-              raw: cell.raw.replaceAll(findCtrl.text, repCtrl.text),
-            );
+            _sheet.cells[k] = cell.copyWith(raw: cell.raw.replaceAll(findCtrl.text, repCtrl.text));
             count++;
           }
         }
@@ -849,7 +1223,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Supports ranges (A1:B10), cross-sheet refs (Sales!D5), operators (+ - * / ^ &), and circular reference detection (#CYCLE!).',
+                'Tap any function to start writing. While typing a formula, tap any cell on the grid to insert its reference automatically!',
                 style: TextStyle(fontSize: 12.5),
               ),
               const SizedBox(height: 12),
@@ -863,6 +1237,10 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                         onPressed: () {
                           Navigator.pop(ctx);
                           _formulaCtrl.text = '=$f(';
+                          _formulaCtrl.selection = TextSelection.collapsed(
+                            offset: _formulaCtrl.text.length,
+                          );
+                          _formulaFocus.requestFocus();
                         },
                       ),
                     )
@@ -871,37 +1249,131 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
             ],
           ),
         ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
       ),
     );
   }
 
-  String _columnQuickStats() {
+  String _selectionStatsText() {
     final nums = <double>[];
-    final startR = _sheet.freezeHeader ? 1 : 0;
-    for (var r = startR; r < _sheet.rows; r++) {
-      final v = _engine.evaluate(_sheet, r, _selCol);
-      if (v is num) nums.add(v.toDouble());
+    var nonEmpty = 0;
+    if (_hasMultiSelection) {
+      for (var r = _minR; r <= _maxR; r++) {
+        for (var c = _minC; c <= _maxC; c++) {
+          final v = _engine.evaluate(_sheet, r, c);
+          if (v != null && v != '') nonEmpty++;
+          if (v is num) nums.add(v.toDouble());
+        }
+      }
+    } else {
+      final startR = _sheet.freezeHeader ? 1 : 0;
+      for (var r = startR; r < _sheet.rows; r++) {
+        final v = _engine.evaluate(_sheet, r, _selCol);
+        if (v != null && v != '') nonEmpty++;
+        if (v is num) nums.add(v.toDouble());
+      }
     }
-    if (nums.isEmpty) return 'Col ${SheetData.colLabel(_selCol)}: no numeric values';
+    final scope = _hasMultiSelection ? _selectionLabel : 'Col ${SheetData.colLabel(_selCol)}';
+    if (nums.isEmpty) return '$scope • Count: $nonEmpty';
     final sum = nums.fold<double>(0, (s, n) => s + n);
     final avg = sum / nums.length;
     final mn = nums.reduce(math.min);
     final mx = nums.reduce(math.max);
-    return 'Col ${SheetData.colLabel(_selCol)} • SUM ${sum.toStringAsFixed(0)} • AVG ${avg.toStringAsFixed(1)} • MIN ${mn.toStringAsFixed(0)} • MAX ${mx.toStringAsFixed(0)} • CNT ${nums.length}';
+    return '$scope • SUM: ${sum.toStringAsFixed(0)}  AVG: ${avg.toStringAsFixed(1)}  MIN: ${mn.toStringAsFixed(0)}  MAX: ${mx.toStringAsFixed(0)}  COUNT: ${nums.length}';
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent || _inlineEditing || _formulaFocus.hasFocus) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final ctrl = HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+
+    if (ctrl && key == LogicalKeyboardKey.keyC) {
+      _copySelection();
+      return KeyEventResult.handled;
+    }
+    if (ctrl && key == LogicalKeyboardKey.keyX) {
+      _copySelection(cut: true);
+      return KeyEventResult.handled;
+    }
+    if (ctrl && key == LogicalKeyboardKey.keyV) {
+      _pasteClipboard();
+      return KeyEventResult.handled;
+    }
+    if (ctrl && key == LogicalKeyboardKey.keyZ) {
+      _undo();
+      return KeyEventResult.handled;
+    }
+    if (ctrl && key == LogicalKeyboardKey.keyY) {
+      _redo();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.delete || key == LogicalKeyboardKey.backspace) {
+      _clearSelectionContents();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.f2) {
+      _startInlineEdit();
+      return KeyEventResult.handled;
+    }
+
+    int dr = 0;
+    int dc = 0;
+    if (key == LogicalKeyboardKey.arrowDown) dr = 1;
+    if (key == LogicalKeyboardKey.arrowUp) dr = -1;
+    if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.tab) dc = 1;
+    if (key == LogicalKeyboardKey.arrowLeft) dc = -1;
+    if (dr != 0 || dc != 0) {
+      setState(() {
+        if (shift) {
+          _endRow = (_endRow + dr).clamp(0, _sheet.rows - 1);
+          _endCol = (_endCol + dc).clamp(0, _sheet.cols - 1);
+        } else {
+          _selRow = (_selRow + dr).clamp(0, _sheet.rows - 1);
+          _selCol = (_selCol + dc).clamp(0, _sheet.cols - 1);
+          _endRow = _selRow;
+          _endCol = _selCol;
+          _syncFormulaBar();
+        }
+      });
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  List<int> _visibleRowIndices() {
+    final q = _filterQuery.trim().toLowerCase();
+    if (q.isEmpty) return List<int>.generate(_sheet.rows, (i) => i);
+    final result = <int>[];
+    for (var r = 0; r < _sheet.rows; r++) {
+      if (_sheet.freezeHeader && r == 0) {
+        result.add(r);
+        continue;
+      }
+      var match = false;
+      for (var c = 0; c < _sheet.cols; c++) {
+        final v = _engine.evaluate(_sheet, r, c);
+        if (v.toString().toLowerCase().contains(q)) {
+          match = true;
+          break;
+        }
+      }
+      if (match) result.add(r);
+    }
+    return result;
   }
 
   @override
   Widget build(BuildContext context) {
     final selCell = _sheet.getCell(_selRow, _selCol);
     final selStyle = selCell.style;
-    final refLabel = SheetData.cellRef(_selRow, _selCol);
+    final selEval = _engine.evaluate(_sheet, _selRow, _selCol);
+    final selErr = selEval is FormulaError ? selEval : null;
     final scheme = Theme.of(context).colorScheme;
+    final visibleRows = _visibleRowIndices();
 
     return Scaffold(
       appBar: AppBar(
@@ -918,9 +1390,19 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
             onPressed: _redoStack.isEmpty ? null : _redo,
           ),
           IconButton(
-            tooltip: 'AutoSum (Σ)',
-            icon: const Icon(Icons.functions_rounded),
-            onPressed: _autoSum,
+            tooltip: 'Quick Chart',
+            icon: const Icon(Icons.bar_chart_rounded),
+            onPressed: _showQuickChartDialog,
+          ),
+          IconButton(
+            tooltip: 'Filter Rows',
+            icon: Icon(
+              _showFilterBar ? Icons.filter_alt_rounded : Icons.filter_alt_outlined,
+            ),
+            onPressed: () => setState(() {
+              _showFilterBar = !_showFilterBar;
+              if (!_showFilterBar) _filterQuery = '';
+            }),
           ),
           IconButton(
             tooltip: 'Templates',
@@ -934,6 +1416,16 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                   await _importFile();
                 case 'find':
                   await _showFindReplaceDialog();
+                case 'copy':
+                  _copySelection();
+                case 'cut':
+                  _copySelection(cut: true);
+                case 'paste':
+                  _pasteClipboard();
+                case 'merge':
+                  _toggleMerge();
+                case 'autosum':
+                  _autoSum();
                 case 'sort_asc':
                   _sortActiveColumn(ascending: true);
                 case 'sort_desc':
@@ -953,7 +1445,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                 case 'freeze':
                   setState(() => _sheet.freezeHeader = !_sheet.freezeHeader);
                 case 'clear_fmt':
-                  _updateCellStyle((_) => const CellStyleData());
+                  _updateSelectionStyle((_) => const CellStyleData());
                 case 'fns':
                   _showFormulaHelp();
                 case 'xlsx':
@@ -967,6 +1459,12 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
               const PopupMenuItem(value: 'import', child: Text('Import XLSX/CSV/TSV')),
               const PopupMenuItem(value: 'find', child: Text('Find & Replace')),
               const PopupMenuDivider(),
+              const PopupMenuItem(value: 'copy', child: Text('Copy Range')),
+              const PopupMenuItem(value: 'cut', child: Text('Cut Range')),
+              const PopupMenuItem(value: 'paste', child: Text('Paste Here')),
+              const PopupMenuItem(value: 'merge', child: Text('Merge / Unmerge Cells')),
+              const PopupMenuDivider(),
+              const PopupMenuItem(value: 'autosum', child: Text('AutoSum (Σ)')),
               const PopupMenuItem(value: 'sort_asc', child: Text('Sort Column A → Z')),
               const PopupMenuItem(value: 'sort_desc', child: Text('Sort Column Z → A')),
               const PopupMenuItem(value: 'fill_down', child: Text('Autofill Down…')),
@@ -974,7 +1472,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
               const PopupMenuItem(value: 'dropdown', child: Text('Dropdown Validation…')),
               const PopupMenuDivider(),
               const PopupMenuItem(value: 'insert_row', child: Text('Insert Row Above')),
-              const PopupMenuItem(value: 'delete_row', child: Text('Delete Current Row')),
+              const PopupMenuItem(value: 'delete_row', child: Text('Delete Selected Row(s)')),
               const PopupMenuItem(value: 'insert_col', child: Text('Insert Column Left')),
               PopupMenuItem(
                 value: 'freeze',
@@ -991,152 +1489,186 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          if (_busy) const LinearProgressIndicator(),
-          // Formula bar (plus optional dropdown picker when cell has validation!)
-          Container(
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-            color: Theme.of(context).cardTheme.color,
-            child: Row(
-              children: [
-                Container(
-                  width: 50,
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  decoration: BoxDecoration(
-                    color: scheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(8),
+      body: Focus(
+        focusNode: _gridFocus,
+        autofocus: true,
+        onKeyEvent: _handleKeyEvent,
+        child: Column(
+          children: [
+            if (_busy) const LinearProgressIndicator(),
+
+            if (_showFilterBar)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
+                child: TextField(
+                  decoration: InputDecoration(
+                    hintText: 'Filter rows matching text…',
+                    prefixIcon: const Icon(Icons.filter_list_rounded, size: 18),
+                    isDense: true,
+                    suffixIcon: _filterQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () => setState(() => _filterQuery = ''),
+                          )
+                        : null,
                   ),
-                  child: Text(
-                    refLabel,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: scheme.onPrimaryContainer,
-                      fontSize: 12,
+                  onChanged: (v) => setState(() => _filterQuery = v),
+                ),
+              ),
+
+            // Formula bar with live preview & dropdown picker
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+              color: Theme.of(context).cardTheme.color,
+              child: Row(
+                children: [
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 52),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      _selectionLabel,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: scheme.onPrimaryContainer,
+                        fontSize: 11.5,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: 'Functions',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _showFormulaHelp,
-                  icon: const Icon(Icons.functions_rounded, size: 19),
-                ),
-                Expanded(
-                  child: selCell.dropdownOptions.isNotEmpty
-                      ? DropdownButtonFormField<String>(
-                          initialValue: selCell.dropdownOptions.contains(selCell.raw)
-                              ? selCell.raw
-                              : null,
-                          hint: const Text('Choose value...'),
-                          isDense: true,
-                          items: selCell.dropdownOptions
-                              .map((o) => DropdownMenuItem(value: o, child: Text(o)))
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              _formulaCtrl.text = v;
-                              _commitFormulaBar();
-                            }
-                          },
-                        )
-                      : TextField(
-                          controller: _formulaCtrl,
-                          decoration: const InputDecoration(
-                            hintText: 'Value or =SUM(A1:A5)',
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Functions',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _showFormulaHelp,
+                    icon: const Icon(Icons.functions_rounded, size: 19),
+                  ),
+                  Expanded(
+                    child: selCell.dropdownOptions.isNotEmpty
+                        ? DropdownButtonFormField<String>(
+                            initialValue: selCell.dropdownOptions.contains(selCell.raw)
+                                ? selCell.raw
+                                : null,
+                            hint: const Text('Choose value…'),
                             isDense: true,
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 9,
+                            items: selCell.dropdownOptions
+                                .map((o) => DropdownMenuItem(value: o, child: Text(o)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                _formulaCtrl.text = v;
+                                _commitFormulaBar();
+                              }
+                            },
+                          )
+                        : TextField(
+                            controller: _formulaCtrl,
+                            focusNode: _formulaFocus,
+                            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                            decoration: const InputDecoration(
+                              hintText: 'Value or =SUM(B2:B6) — tap cells to reference',
+                              isDense: true,
+                              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                             ),
+                            onSubmitted: (_) => _commitFormulaBar(moveDown: true),
                           ),
-                          onSubmitted: (_) => _commitFormulaBar(),
-                        ),
-                ),
-                const SizedBox(width: 6),
-                IconButton.filledTonal(
-                  tooltip: 'Apply cell value',
-                  onPressed: _commitFormulaBar,
-                  icon: const Icon(Icons.check_rounded, size: 18),
-                ),
-              ],
+                  ),
+                  if (selErr != null)
+                    Tooltip(
+                      message: FormulaEngine.errorExplanation(selErr.code),
+                      child: const Padding(
+                        padding: EdgeInsets.only(left: 6),
+                        child: Icon(Icons.error_outline_rounded, color: Colors.red, size: 20),
+                      ),
+                    ),
+                  const SizedBox(width: 4),
+                  IconButton.filledTonal(
+                    tooltip: 'Apply',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _commitFormulaBar,
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                  ),
+                ],
+              ),
             ),
-          ),
 
-          // Row 1 Formatting: Font, Size, B/I/U/S, Fill Highlighters, Text Color, Align
-          SizedBox(
-            height: 44,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              children: [
-                DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: selStyle.fontFamily,
-                    isDense: true,
-                    items: CellStyleData.fontFamilies
-                        .map((f) => DropdownMenuItem(value: f, child: Text(f, style: const TextStyle(fontSize: 12))))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) _updateCellStyle((s) => s.copyWith(fontFamily: v));
-                    },
+            // Ribbon Row 1: Formatting
+            SizedBox(
+              height: 42,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                children: [
+                  DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: selStyle.fontFamily,
+                      isDense: true,
+                      items: CellStyleData.fontFamilies
+                          .map((f) => DropdownMenuItem(value: f, child: Text(f, style: const TextStyle(fontSize: 12))))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) _updateSelectionStyle((s) => s.copyWith(fontFamily: v));
+                      },
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                DropdownButtonHideUnderline(
-                  child: DropdownButton<double>(
-                    value: [10.0, 11.0, 12.5, 14.0, 16.0, 18.0].contains(selStyle.fontSize)
-                        ? selStyle.fontSize
-                        : 12.5,
-                    isDense: true,
-                    items: [10.0, 11.0, 12.5, 14.0, 16.0, 18.0]
-                        .map((sz) => DropdownMenuItem(value: sz, child: Text('${sz.round()}pt', style: const TextStyle(fontSize: 12))))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) _updateCellStyle((s) => s.copyWith(fontSize: v));
-                    },
+                  const SizedBox(width: 6),
+                  DropdownButtonHideUnderline(
+                    child: DropdownButton<double>(
+                      value: [10.0, 11.0, 12.5, 14.0, 16.0, 18.0].contains(selStyle.fontSize)
+                          ? selStyle.fontSize
+                          : 12.5,
+                      isDense: true,
+                      items: [10.0, 11.0, 12.5, 14.0, 16.0, 18.0]
+                          .map((sz) => DropdownMenuItem(value: sz, child: Text('${sz.round()}pt', style: const TextStyle(fontSize: 12))))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) _updateSelectionStyle((s) => s.copyWith(fontSize: v));
+                      },
+                    ),
                   ),
-                ),
-                const VerticalDivider(width: 10),
-                IconButton(
-                  tooltip: 'Bold',
-                  isSelected: selStyle.bold,
-                  icon: const Icon(Icons.format_bold_rounded, size: 19),
-                  onPressed: () => _updateCellStyle((s) => s.copyWith(bold: !s.bold)),
-                ),
-                IconButton(
-                  tooltip: 'Italic',
-                  isSelected: selStyle.italic,
-                  icon: const Icon(Icons.format_italic_rounded, size: 19),
-                  onPressed: () => _updateCellStyle((s) => s.copyWith(italic: !s.italic)),
-                ),
-                IconButton(
-                  tooltip: 'Underline',
-                  isSelected: selStyle.underline,
-                  icon: const Icon(Icons.format_underlined_rounded, size: 19),
-                  onPressed: () => _updateCellStyle((s) => s.copyWith(underline: !s.underline)),
-                ),
-                IconButton(
-                  tooltip: 'Strikethrough',
-                  isSelected: selStyle.strikethrough,
-                  icon: const Icon(Icons.strikethrough_s_rounded, size: 19),
-                  onPressed: () => _updateCellStyle((s) => s.copyWith(strikethrough: !s.strikethrough)),
-                ),
-                IconButton(
-                  tooltip: 'Cell Fill & Text Colors',
-                  icon: const Icon(Icons.format_color_fill_rounded, size: 19, color: Color(0xFFCA8A04)),
-                  onPressed: _showCellHighlighterSheet,
-                ),
-                // Quick fill highlighter dots
-                ...CellStyleData.fillPresets.take(4).map(
-                      (p) => Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 9),
-                        child: InkWell(
-                          onTap: () => _updateCellStyle((s) => s.copyWith(bgColorHex: p.hex)),
-                          child: Tooltip(
-                            message: 'Fill ${p.name}',
+                  const VerticalDivider(width: 8),
+                  IconButton(
+                    tooltip: 'Bold',
+                    visualDensity: VisualDensity.compact,
+                    isSelected: selStyle.bold,
+                    icon: const Icon(Icons.format_bold_rounded, size: 19),
+                    onPressed: () => _updateSelectionStyle((s) => s.copyWith(bold: !s.bold)),
+                  ),
+                  IconButton(
+                    tooltip: 'Italic',
+                    visualDensity: VisualDensity.compact,
+                    isSelected: selStyle.italic,
+                    icon: const Icon(Icons.format_italic_rounded, size: 19),
+                    onPressed: () => _updateSelectionStyle((s) => s.copyWith(italic: !s.italic)),
+                  ),
+                  IconButton(
+                    tooltip: 'Underline',
+                    visualDensity: VisualDensity.compact,
+                    isSelected: selStyle.underline,
+                    icon: const Icon(Icons.format_underlined_rounded, size: 19),
+                    onPressed: () => _updateSelectionStyle((s) => s.copyWith(underline: !s.underline)),
+                  ),
+                  IconButton(
+                    tooltip: 'Strikethrough',
+                    visualDensity: VisualDensity.compact,
+                    isSelected: selStyle.strikethrough,
+                    icon: const Icon(Icons.strikethrough_s_rounded, size: 19),
+                    onPressed: () => _updateSelectionStyle((s) => s.copyWith(strikethrough: !s.strikethrough)),
+                  ),
+                  IconButton(
+                    tooltip: 'Fill & Text Colors',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.format_color_fill_rounded, size: 19, color: Color(0xFFCA8A04)),
+                    onPressed: _showCellHighlighterSheet,
+                  ),
+                  ...CellStyleData.fillPresets.take(4).map(
+                        (p) => Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+                          child: InkWell(
+                            onTap: () => _updateSelectionStyle((s) => s.copyWith(bgColorHex: p.hex)),
                             child: Container(
                               width: 18,
                               height: 18,
@@ -1149,322 +1681,599 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                           ),
                         ),
                       ),
-                    ),
-                const VerticalDivider(width: 10),
-                IconButton(
-                  tooltip: 'Border',
-                  isSelected: selStyle.hasBorder,
-                  icon: const Icon(Icons.border_all_rounded, size: 18),
-                  onPressed: () => _updateCellStyle((s) => s.copyWith(hasBorder: !s.hasBorder)),
-                ),
-                IconButton(
-                  tooltip: 'Align Left',
-                  isSelected: selStyle.align == CellAlign.left,
-                  icon: const Icon(Icons.format_align_left_rounded, size: 18),
-                  onPressed: () => _updateCellStyle((s) => s.copyWith(align: CellAlign.left)),
-                ),
-                IconButton(
-                  tooltip: 'Align Center',
-                  isSelected: selStyle.align == CellAlign.center,
-                  icon: const Icon(Icons.format_align_center_rounded, size: 18),
-                  onPressed: () => _updateCellStyle((s) => s.copyWith(align: CellAlign.center)),
-                ),
-                IconButton(
-                  tooltip: 'Align Right',
-                  isSelected: selStyle.align == CellAlign.right,
-                  icon: const Icon(Icons.format_align_right_rounded, size: 18),
-                  onPressed: () => _updateCellStyle((s) => s.copyWith(align: CellAlign.right)),
-                ),
-                const VerticalDivider(width: 10),
-                IconButton(
-                  tooltip: 'Narrow Column',
-                  icon: const Icon(Icons.unfold_less_rounded, size: 18),
-                  onPressed: () => _resizeCol(-20),
-                ),
-                IconButton(
-                  tooltip: 'Widen Column',
-                  icon: const Icon(Icons.unfold_more_rounded, size: 18),
-                  onPressed: () => _resizeCol(20),
-                ),
-              ],
-            ),
-          ),
-
-          // Row 2: Number formats & quick tools
-          SizedBox(
-            height: 38,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              children: [
-                ...CellFormatType.values.map(
-                  (fmt) => Padding(
-                    padding: const EdgeInsets.only(right: 5),
-                    child: ChoiceChip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(
-                        fmt.name == 'percentage' ? '%' : fmt.label.split(' ').first,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      selected: selStyle.format == fmt,
-                      onSelected: (_) => _updateCellStyle((s) => s.copyWith(format: fmt)),
-                    ),
-                  ),
-                ),
-                ActionChip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: const Icon(Icons.sort_by_alpha_rounded, size: 14),
-                  label: const Text('Sort A-Z', style: TextStyle(fontSize: 11)),
-                  onPressed: () => _sortActiveColumn(ascending: true),
-                ),
-                const SizedBox(width: 5),
-                ActionChip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: const Icon(Icons.south_rounded, size: 14),
-                  label: const Text('Fill Down', style: TextStyle(fontSize: 11)),
-                  onPressed: _showAutofillDialog,
-                ),
-                const SizedBox(width: 5),
-                ActionChip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: const Icon(Icons.rule_rounded, size: 14),
-                  label: const Text('Rules', style: TextStyle(fontSize: 11)),
-                  onPressed: _showConditionalFormatDialog,
-                ),
-              ],
-            ),
-          ),
-
-          // Spreadsheet grid
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.vertical,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Column headers
-                    Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 30,
-                          color: scheme.surfaceContainerHighest,
-                          alignment: Alignment.center,
-                        ),
-                        ...List.generate(_sheet.cols, (c) {
-                          final activeCol = c == _selCol;
-                          return Container(
-                            width: _sheet.colWidths[c] ?? 112,
-                            height: 30,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: activeCol
-                                  ? scheme.primaryContainer
-                                  : scheme.surfaceContainerHighest,
-                              border: Border.all(
-                                color: scheme.outlineVariant,
-                                width: 0.5,
-                              ),
-                            ),
-                            child: Text(
-                              SheetData.colLabel(c),
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                                color: activeCol
-                                    ? scheme.onPrimaryContainer
-                                    : scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          );
-                        }),
-                      ],
-                    ),
-                    // Data rows
-                    ...List.generate(_sheet.rows, (r) {
-                      final activeRow = r == _selRow;
-                      final isFrozenHeader = _sheet.freezeHeader && r == 0;
-                      return Row(
-                        children: [
-                          Container(
-                            width: 44,
-                            height: 34,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: activeRow
-                                  ? scheme.primaryContainer
-                                  : scheme.surfaceContainerHighest,
-                              border: Border.all(
-                                color: scheme.outlineVariant,
-                                width: 0.5,
-                              ),
-                            ),
-                            child: Text(
-                              '${r + 1}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 11.5,
-                                color: activeRow
-                                    ? scheme.onPrimaryContainer
-                                    : scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          ...List.generate(_sheet.cols, (c) {
-                            final isSelected = r == _selRow && c == _selCol;
-                            final cell = _sheet.getCell(r, c);
-                            final eval = _engine.evaluate(_sheet, r, c);
-                            final display = _engine.formatValue(eval, cell.style);
-                            final isErr = eval is FormulaError;
-                            final isNum = eval is num;
-
-                            final alignment = switch (cell.style.align) {
-                              CellAlign.center => Alignment.center,
-                              CellAlign.right => Alignment.centerRight,
-                              CellAlign.left =>
-                                isNum ? Alignment.centerRight : Alignment.centerLeft,
-                            };
-
-                            final textColor = isErr
-                                ? Colors.red
-                                : cell.style.textColorHex != null
-                                    ? Color(cell.style.textColorHex!)
-                                    : cell.style.bgColorHex == 0xFF3F51B5
-                                        ? Colors.white
-                                        : cell.style.bgColorHex != null
-                                            ? Colors.black87
-                                            : null;
-
-                            final deco = TextDecoration.combine([
-                              if (cell.style.underline) TextDecoration.underline,
-                              if (cell.style.strikethrough) TextDecoration.lineThrough,
-                            ]);
-
-                            return InkWell(
-                              onTap: () => _selectCell(r, c),
-                              child: Container(
-                                width: _sheet.colWidths[c] ?? 112,
-                                height: 34,
-                                padding: const EdgeInsets.symmetric(horizontal: 6),
-                                alignment: alignment,
-                                decoration: BoxDecoration(
-                                  color: cell.style.bgColorHex != null
-                                      ? Color(cell.style.bgColorHex!)
-                                      : isFrozenHeader
-                                          ? scheme.surfaceContainerLow
-                                          : null,
-                                  border: Border.all(
-                                    color: isSelected
-                                        ? scheme.primary
-                                        : cell.style.hasBorder
-                                            ? scheme.onSurface
-                                            : scheme.outlineVariant,
-                                    width: isSelected ? 2 : 0.5,
-                                  ),
-                                ),
-                                child: Text(
-                                  cell.dropdownOptions.isNotEmpty && display.isEmpty
-                                      ? '▾'
-                                      : display,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontFamily: cell.style.flutterFontFamily,
-                                    fontSize: cell.style.fontSize,
-                                    fontWeight: cell.style.bold
-                                        ? FontWeight.w700
-                                        : FontWeight.w400,
-                                    fontStyle: cell.style.italic
-                                        ? FontStyle.italic
-                                        : FontStyle.normal,
-                                    decoration: deco,
-                                    color: textColor,
-                                  ),
-                                ),
-                              ),
-                            );
-                          }),
-                        ],
-                      );
-                    }),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // Live Column Quick Stats Bar
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
-            child: Text(
-              _columnQuickStats(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-
-          // Sheet tab bar
-          SafeArea(
-            top: false,
-            child: Container(
-              height: 44,
-              color: Theme.of(context).cardTheme.color,
-              child: Row(
-                children: [
+                  const VerticalDivider(width: 8),
                   IconButton(
-                    tooltip: 'Add Sheet',
-                    icon: const Icon(Icons.add_rounded, size: 20),
-                    onPressed: _addSheet,
+                    tooltip: 'Border',
+                    visualDensity: VisualDensity.compact,
+                    isSelected: selStyle.hasBorder,
+                    icon: const Icon(Icons.border_all_rounded, size: 18),
+                    onPressed: () => _updateSelectionStyle((s) => s.copyWith(hasBorder: !s.hasBorder)),
                   ),
-                  Expanded(
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      itemCount: _workbook.sheets.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 6),
-                      itemBuilder: (_, i) {
-                        final selected = i == _sheetIndex;
-                        return ChoiceChip(
-                          label: Text(_workbook.sheets[i].name),
-                          selected: selected,
-                          onSelected: (_) {
-                            setState(() {
-                              _sheetIndex = i;
-                              _selRow = 0;
-                              _selCol = 0;
-                              _syncFormulaBar();
-                            });
-                          },
-                        );
-                      },
-                    ),
+                  IconButton(
+                    tooltip: 'Merge / Unmerge',
+                    visualDensity: VisualDensity.compact,
+                    isSelected: _sheet.mergeFor(_selRow, _selCol) != null,
+                    icon: const Icon(Icons.merge_type_rounded, size: 19),
+                    onPressed: _toggleMerge,
                   ),
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_horiz_rounded),
-                    onSelected: (v) {
-                      if (v == 'rename') _renameSheet();
-                      if (v == 'delete') _deleteCurrentSheet();
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'rename', child: Text('Rename Sheet')),
-                      PopupMenuItem(value: 'delete', child: Text('Delete Sheet')),
-                    ],
+                  IconButton(
+                    tooltip: 'Align Left',
+                    visualDensity: VisualDensity.compact,
+                    isSelected: selStyle.align == CellAlign.left,
+                    icon: const Icon(Icons.format_align_left_rounded, size: 18),
+                    onPressed: () => _updateSelectionStyle((s) => s.copyWith(align: CellAlign.left)),
+                  ),
+                  IconButton(
+                    tooltip: 'Align Center',
+                    visualDensity: VisualDensity.compact,
+                    isSelected: selStyle.align == CellAlign.center,
+                    icon: const Icon(Icons.format_align_center_rounded, size: 18),
+                    onPressed: () => _updateSelectionStyle((s) => s.copyWith(align: CellAlign.center)),
+                  ),
+                  IconButton(
+                    tooltip: 'Align Right',
+                    visualDensity: VisualDensity.compact,
+                    isSelected: selStyle.align == CellAlign.right,
+                    icon: const Icon(Icons.format_align_right_rounded, size: 18),
+                    onPressed: () => _updateSelectionStyle((s) => s.copyWith(align: CellAlign.right)),
                   ),
                 ],
               ),
             ),
-          ),
-        ],
+
+            // Ribbon Row 2: Formats & Sheets-style quick actions
+            SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                children: [
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.copy_rounded, size: 13),
+                    label: const Text('Copy', style: TextStyle(fontSize: 11)),
+                    onPressed: _copySelection,
+                  ),
+                  const SizedBox(width: 4),
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.paste_rounded, size: 13),
+                    label: const Text('Paste', style: TextStyle(fontSize: 11)),
+                    onPressed: _clipboard != null ? _pasteClipboard : null,
+                  ),
+                  const SizedBox(width: 4),
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.functions_rounded, size: 13),
+                    label: const Text('Σ Sum', style: TextStyle(fontSize: 11)),
+                    onPressed: _autoSum,
+                  ),
+                  const SizedBox(width: 4),
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.sort_by_alpha_rounded, size: 13),
+                    label: const Text('Sort', style: TextStyle(fontSize: 11)),
+                    onPressed: () => _sortActiveColumn(ascending: true),
+                  ),
+                  const SizedBox(width: 4),
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.south_rounded, size: 13),
+                    label: const Text('Fill Down', style: TextStyle(fontSize: 11)),
+                    onPressed: _showAutofillDialog,
+                  ),
+                  const SizedBox(width: 6),
+                  ...CellFormatType.values.map(
+                    (fmt) => Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          fmt.name == 'percentage' ? '%' : fmt.label.split(' ').first,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        selected: selStyle.format == fmt,
+                        onSelected: (_) => _updateSelectionStyle((s) => s.copyWith(format: fmt)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // TRUE STICKY-HEADER SPREADSHEET GRID
+            Expanded(
+              child: Column(
+                children: [
+                  // Top row: Select-All corner + horizontally synced Column Headers (with drag-to-resize!)
+                  Row(
+                    children: [
+                      InkWell(
+                        onTap: () => setState(() {
+                          _selRow = 0;
+                          _selCol = 0;
+                          _endRow = _sheet.rows - 1;
+                          _endCol = _sheet.cols - 1;
+                        }),
+                        child: Container(
+                          width: _rowHeaderW,
+                          height: _colHeaderH,
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHighest,
+                            border: Border.all(color: scheme.outlineVariant, width: 0.5),
+                          ),
+                          child: Icon(
+                            Icons.select_all_rounded,
+                            size: 14,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          controller: _hHeaderScroll,
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: List.generate(_sheet.cols, (c) {
+                              final colW = _sheet.colWidths[c] ?? _defaultColW;
+                              final active = c >= _minC && c <= _maxC;
+                              return SizedBox(
+                                width: colW,
+                                height: _colHeaderH,
+                                child: Stack(
+                                  children: [
+                                    InkWell(
+                                      onTap: () => setState(() {
+                                        _selRow = 0;
+                                        _endRow = _sheet.rows - 1;
+                                        _selCol = c;
+                                        _endCol = c;
+                                        _syncFormulaBar();
+                                      }),
+                                      child: Container(
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: active
+                                              ? scheme.primaryContainer
+                                              : scheme.surfaceContainerHighest,
+                                          border: Border.all(
+                                            color: scheme.outlineVariant,
+                                            width: 0.5,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          SheetData.colLabel(c),
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12,
+                                            color: active
+                                                ? scheme.onPrimaryContainer
+                                                : scheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    // Drag handle to resize column width like Excel / Sheets
+                                    Positioned(
+                                      right: 0,
+                                      top: 0,
+                                      bottom: 0,
+                                      width: 10,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.translucent,
+                                        onHorizontalDragUpdate: (d) {
+                                          setState(() {
+                                            final next = ((_sheet.colWidths[c] ?? _defaultColW) + d.delta.dx)
+                                                .clamp(56.0, 280.0);
+                                            _sheet.colWidths[c] = next;
+                                          });
+                                        },
+                                        child: const MouseRegion(
+                                          cursor: SystemMouseCursors.resizeColumn,
+                                          child: SizedBox.expand(),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Body: vertically synced Row Numbers + bi-directional Data Cells
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Sticky row numbers
+                        SizedBox(
+                          width: _rowHeaderW,
+                          child: SingleChildScrollView(
+                            controller: _vHeaderScroll,
+                            child: Column(
+                              children: visibleRows.map((r) {
+                                final h = _sheet.rowHeights[r] ?? _defaultRowH;
+                                final active = r >= _minR && r <= _maxR;
+                                return InkWell(
+                                  onTap: () => setState(() {
+                                    _selRow = r;
+                                    _endRow = r;
+                                    _selCol = 0;
+                                    _endCol = _sheet.cols - 1;
+                                    _syncFormulaBar();
+                                  }),
+                                  child: Container(
+                                    width: _rowHeaderW,
+                                    height: h,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: active
+                                          ? scheme.primaryContainer
+                                          : scheme.surfaceContainerHighest,
+                                      border: Border.all(
+                                        color: scheme.outlineVariant,
+                                        width: 0.5,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '${r + 1}',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 11.5,
+                                        color: active
+                                            ? scheme.onPrimaryContainer
+                                            : scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ),
+
+                        // Scrollable grid body
+                        Expanded(
+                          child: SingleChildScrollView(
+                            controller: _vBodyScroll,
+                            child: SingleChildScrollView(
+                              controller: _hBodyScroll,
+                              scrollDirection: Axis.horizontal,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: visibleRows.map((r) {
+                                  final rowH = _sheet.rowHeights[r] ?? _defaultRowH;
+                                  final isFrozenHdr = _sheet.freezeHeader && r == 0;
+                                  return Row(
+                                    children: List.generate(_sheet.cols, (c) {
+                                      final merge = _sheet.mergeFor(r, c);
+                                      if (merge != null && !merge.isAnchor(r, c)) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      var cellW = _sheet.colWidths[c] ?? _defaultColW;
+                                      if (merge != null) {
+                                        cellW = 0;
+                                        for (var mc = merge.startCol; mc <= merge.endCol; mc++) {
+                                          cellW += _sheet.colWidths[mc] ?? _defaultColW;
+                                        }
+                                      }
+
+                                      final isAnchor = r == _selRow && c == _selCol;
+                                      final inRange = r >= _minR &&
+                                          r <= _maxR &&
+                                          c >= _minC &&
+                                          c <= _maxC;
+                                      final isEditingHere = isAnchor && _inlineEditing;
+                                      final cell = _sheet.getCell(r, c);
+                                      final eval = _engine.evaluate(_sheet, r, c);
+                                      final display = _engine.formatValue(eval, cell.style);
+                                      final isErr = eval is FormulaError;
+                                      final isNum = eval is num;
+
+                                      final alignment = switch (cell.style.align) {
+                                        CellAlign.center => Alignment.center,
+                                        CellAlign.right => Alignment.centerRight,
+                                        CellAlign.left => isNum
+                                            ? Alignment.centerRight
+                                            : Alignment.centerLeft,
+                                      };
+
+                                      Color? bg = cell.style.bgColorHex != null
+                                          ? Color(cell.style.bgColorHex!)
+                                          : isFrozenHdr
+                                              ? scheme.surfaceContainerLow
+                                              : null;
+                                      if (inRange && !isAnchor) {
+                                        bg = Color.alphaBlend(
+                                          scheme.primary.withValues(alpha: 0.14),
+                                          bg ?? Colors.transparent,
+                                        );
+                                      }
+
+                                      final textColor = isErr
+                                          ? Colors.red
+                                          : cell.style.textColorHex != null
+                                              ? Color(cell.style.textColorHex!)
+                                              : cell.style.bgColorHex == 0xFF3F51B5
+                                                  ? Colors.white
+                                                  : cell.style.bgColorHex != null
+                                                      ? Colors.black87
+                                                      : null;
+
+                                      final deco = TextDecoration.combine([
+                                        if (cell.style.underline) TextDecoration.underline,
+                                        if (cell.style.strikethrough) TextDecoration.lineThrough,
+                                      ]);
+
+                                      return GestureDetector(
+                                        onTap: () => _onCellTap(r, c),
+                                        onDoubleTap: () {
+                                          _selRow = r;
+                                          _selCol = c;
+                                          _endRow = r;
+                                          _endCol = c;
+                                          _startInlineEdit();
+                                        },
+                                        onLongPress: () => _extendSelectionTo(r, c),
+                                        child: Container(
+                                          width: cellW,
+                                          height: rowH,
+                                          padding: isEditingHere
+                                              ? EdgeInsets.zero
+                                              : const EdgeInsets.symmetric(horizontal: 6),
+                                          alignment: alignment,
+                                          decoration: BoxDecoration(
+                                            color: bg,
+                                            border: Border.all(
+                                              color: isAnchor
+                                                  ? scheme.primary
+                                                  : cell.style.hasBorder
+                                                      ? scheme.onSurface
+                                                      : scheme.outlineVariant,
+                                              width: isAnchor ? 2 : 0.5,
+                                            ),
+                                          ),
+                                          child: isEditingHere
+                                              ? TextField(
+                                                  controller: _inlineCtrl,
+                                                  focusNode: _inlineFocus,
+                                                  style: TextStyle(
+                                                    fontFamily: cell.style.flutterFontFamily,
+                                                    fontSize: cell.style.fontSize,
+                                                  ),
+                                                  decoration: const InputDecoration(
+                                                    border: InputBorder.none,
+                                                    enabledBorder: InputBorder.none,
+                                                    focusedBorder: InputBorder.none,
+                                                    filled: false,
+                                                    isDense: true,
+                                                    contentPadding: EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 6,
+                                                    ),
+                                                  ),
+                                                  onChanged: (v) => _formulaCtrl.text = v,
+                                                  onSubmitted: (_) => _commitInlineEdit(moveDown: true),
+                                                )
+                                              : Text(
+                                                  cell.dropdownOptions.isNotEmpty && display.isEmpty
+                                                      ? '▾'
+                                                      : display,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontFamily: cell.style.flutterFontFamily,
+                                                    fontSize: cell.style.fontSize,
+                                                    fontWeight: cell.style.bold
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w400,
+                                                    fontStyle: cell.style.italic
+                                                        ? FontStyle.italic
+                                                        : FontStyle.normal,
+                                                    decoration: deco,
+                                                    color: textColor,
+                                                  ),
+                                                ),
+                                        ),
+                                      );
+                                    }),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Live Range / Column Quick Stats bar
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              color: scheme.surfaceContainerHighest.withValues(alpha: 0.65),
+              child: Text(
+                _selectionStatsText(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+
+            // Multi-sheet tab bar
+            SafeArea(
+              top: false,
+              child: Container(
+                height: 44,
+                color: Theme.of(context).cardTheme.color,
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Add Sheet',
+                      icon: const Icon(Icons.add_rounded, size: 20),
+                      onPressed: _addSheet,
+                    ),
+                    Expanded(
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        itemCount: _workbook.sheets.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 6),
+                        itemBuilder: (_, i) {
+                          final selected = i == _sheetIndex;
+                          return ChoiceChip(
+                            label: Text(_workbook.sheets[i].name),
+                            selected: selected,
+                            onSelected: (_) {
+                              setState(() {
+                                _sheetIndex = i;
+                                _selRow = 0;
+                                _selCol = 0;
+                                _endRow = 0;
+                                _endCol = 0;
+                                _inlineEditing = false;
+                                _syncFormulaBar();
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_horiz_rounded),
+                      onSelected: (v) {
+                        if (v == 'rename') _renameSheet();
+                        if (v == 'dup') _duplicateSheet();
+                        if (v == 'delete') _deleteCurrentSheet();
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'rename', child: Text('Rename Sheet')),
+                        PopupMenuItem(value: 'dup', child: Text('Duplicate Sheet')),
+                        PopupMenuItem(value: 'delete', child: Text('Delete Sheet')),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+class _SheetChartPainter extends CustomPainter {
+  final List<({String label, double value})> items;
+  final bool isLine;
+  final Color primary;
+  final Color textColor;
+  final Color gridColor;
+
+  _SheetChartPainter({
+    required this.items,
+    required this.isLine,
+    required this.primary,
+    required this.textColor,
+    required this.gridColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (items.isEmpty) return;
+    const padL = 12.0;
+    const padR = 12.0;
+    const padT = 18.0;
+    const padB = 34.0;
+    final chartW = size.width - padL - padR;
+    final chartH = size.height - padT - padB;
+
+    final maxVal = items.map((e) => e.value).reduce(math.max);
+    final minVal = math.min(0.0, items.map((e) => e.value).reduce(math.min));
+    final span = (maxVal - minVal).abs() < 1e-9 ? 1.0 : (maxVal - minVal);
+
+    // Baseline grid lines
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 0.8;
+    for (var i = 0; i <= 4; i++) {
+      final y = padT + chartH * (i / 4);
+      canvas.drawLine(Offset(padL, y), Offset(size.width - padR, y), gridPaint);
+    }
+
+    final slotW = chartW / items.length;
+    final zeroY = padT + chartH * ((maxVal - 0.0) / span);
+
+    if (isLine) {
+      final path = Path();
+      for (var i = 0; i < items.length; i++) {
+        final x = padL + slotW * i + slotW / 2;
+        final y = padT + chartH * ((maxVal - items[i].value) / span);
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = primary
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6,
+      );
+      for (var i = 0; i < items.length; i++) {
+        final x = padL + slotW * i + slotW / 2;
+        final y = padT + chartH * ((maxVal - items[i].value) / span);
+        canvas.drawCircle(Offset(x, y), 4.5, Paint()..color = primary);
+      }
+    } else {
+      final barW = (slotW * 0.62).clamp(10.0, 48.0);
+      for (var i = 0; i < items.length; i++) {
+        final x = padL + slotW * i + (slotW - barW) / 2;
+        final valY = padT + chartH * ((maxVal - items[i].value) / span);
+        final rect = Rect.fromLTRB(
+          x,
+          math.min(valY, zeroY),
+          x + barW,
+          math.max(valY, zeroY),
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(5)),
+          Paint()..color = items[i].value < 0 ? Colors.red : primary,
+        );
+      }
+    }
+
+    for (var i = 0; i < items.length; i++) {
+      final lbl = items[i].label.length > 7
+          ? '${items[i].label.substring(0, 6)}…'
+          : items[i].label;
+      final tp = TextPainter(
+        text: TextSpan(
+          text: lbl,
+          style: TextStyle(color: textColor, fontSize: 10),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: slotW);
+      tp.paint(
+        canvas,
+        Offset(padL + slotW * i + (slotW - tp.width) / 2, size.height - 22),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SheetChartPainter oldDelegate) => true;
 }

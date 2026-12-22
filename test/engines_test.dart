@@ -169,6 +169,36 @@ void main() {
         throwsA(isA<InvalidFileException>()),
       );
     });
+
+    test('auto-detects white document sheet on dark background', () async {
+      final canvas = img.Image(width: 400, height: 300);
+      img.fill(canvas, color: img.ColorRgb8(28, 32, 40)); // dark desk
+      // Draw bright white paper sheet occupying x:60..340, y:45..255
+      img.fillRect(
+        canvas,
+        x1: 60,
+        y1: 45,
+        x2: 340,
+        y2: 255,
+        color: img.ColorRgb8(245, 245, 240),
+      );
+      final bytes = img.encodeJpg(canvas, quality: 92);
+      final detected = await ImageEngine.detectDocumentCorners(bytes);
+      expect(detected.detected, isTrue);
+      expect(detected.corners[0].x, inInclusiveRange(0.10, 0.22));
+      expect(detected.corners[0].y, inInclusiveRange(0.10, 0.22));
+      expect(detected.corners[2].x, inInclusiveRange(0.78, 0.90));
+      expect(detected.corners[2].y, inInclusiveRange(0.78, 0.90));
+    });
+
+    test('returns full frame when image has uniform background', () async {
+      final flat = img.Image(width: 200, height: 200);
+      img.fill(flat, color: img.ColorRgb8(180, 180, 180));
+      final detected = await ImageEngine.detectDocumentCorners(
+        img.encodeJpg(flat, quality: 90),
+      );
+      expect(detected.detected, isFalse);
+    });
   });
 
   group('ArchiveEngine', () {

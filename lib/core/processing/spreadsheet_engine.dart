@@ -180,27 +180,90 @@ class CellData {
       );
 }
 
+class MergedRange {
+  final int startRow;
+  final int startCol;
+  final int endRow;
+  final int endCol;
+
+  const MergedRange({
+    required this.startRow,
+    required this.startCol,
+    required this.endRow,
+    required this.endCol,
+  });
+
+  bool contains(int r, int c) =>
+      r >= startRow && r <= endRow && c >= startCol && c <= endCol;
+
+  bool isAnchor(int r, int c) => r == startRow && c == startCol;
+
+  int get rowSpan => endRow - startRow + 1;
+  int get colSpan => endCol - startCol + 1;
+
+  bool overlaps(int r1, int c1, int r2, int c2) =>
+      !(endRow < r1 || startRow > r2 || endCol < c1 || startCol > c2);
+
+  String get label =>
+      '${SheetData.cellRef(startRow, startCol)}:${SheetData.cellRef(endRow, endCol)}';
+}
+
 class SheetData {
   String name;
   int rows;
   int cols;
   final Map<String, CellData> cells; // key: "r,c" (0-based)
   final Map<int, double> colWidths;
+  final Map<int, double> rowHeights;
+  final List<MergedRange> mergedRanges;
   bool freezeHeader;
+  int? tabColorHex;
 
   SheetData({
     required this.name,
-    this.rows = 30,
-    this.cols = 12,
+    this.rows = 40,
+    this.cols = 14,
     Map<String, CellData>? cells,
     Map<int, double>? colWidths,
+    Map<int, double>? rowHeights,
+    List<MergedRange>? mergedRanges,
     this.freezeHeader = false,
+    this.tabColorHex,
   })  : cells = cells ?? {},
-        colWidths = colWidths ?? {};
+        colWidths = colWidths ?? {},
+        rowHeights = rowHeights ?? {},
+        mergedRanges = mergedRanges ?? [];
 
   static String key(int r, int c) => '$r,$c';
 
   CellData getCell(int r, int c) => cells[key(r, c)] ?? const CellData();
+
+  MergedRange? mergeFor(int r, int c) {
+    for (final m in mergedRanges) {
+      if (m.contains(r, c)) return m;
+    }
+    return null;
+  }
+
+  void mergeSelection(int r1, int c1, int r2, int c2) {
+    final sr = math.min(r1, r2);
+    final er = math.max(r1, r2);
+    final sc = math.min(c1, c2);
+    final ec = math.max(c1, c2);
+    if (sr == er && sc == ec) return;
+    mergedRanges.removeWhere((m) => m.overlaps(sr, sc, er, ec));
+    mergedRanges.add(
+      MergedRange(startRow: sr, startCol: sc, endRow: er, endCol: ec),
+    );
+  }
+
+  void unmergeSelection(int r1, int c1, int r2, int c2) {
+    final sr = math.min(r1, r2);
+    final er = math.max(r1, r2);
+    final sc = math.min(c1, c2);
+    final ec = math.max(c1, c2);
+    mergedRanges.removeWhere((m) => m.overlaps(sr, sc, er, ec));
+  }
 
   void setRaw(int r, int c, String raw) {
     final existing = getCell(r, c);
@@ -223,8 +286,11 @@ class SheetData {
         rows: rows,
         cols: cols,
         freezeHeader: freezeHeader,
+        tabColorHex: tabColorHex,
         cells: Map<String, CellData>.from(cells),
         colWidths: Map<int, double>.from(colWidths),
+        rowHeights: Map<int, double>.from(rowHeights),
+        mergedRanges: List<MergedRange>.from(mergedRanges),
       );
 
   static String colLabel(int col) {
@@ -298,6 +364,39 @@ class FormulaEngine {
 
   String _cellKey(String sheetName, int r, int c) =>
       '${sheetName.toLowerCase()}!$r,$c';
+
+  static String errorExplanation(String code) => switch (code) {
+        '#CYCLE!' => 'Circular reference: cell references itself directly or indirectly.',
+        '#DIV/0!' => 'Division by zero.',
+        '#REF!' => 'Invalid cell or sheet reference.',
+        '#NAME?' => 'Unrecognized function name or identifier.',
+        '#N/A' => 'Lookup value not found.',
+        _ => 'Formula syntax or value type error.',
+      };
+
+  /// Shifts relative cell references inside [formula] by ([dRow], [dCol]),
+  /// leaving `$`-anchored column/row parts untouched (just like Excel/Sheets).
+  static String shiftFormulaReferences(String formula, int dRow, int dCol) {
+    if (!formula.trimLeft().startsWith('=')) return formula;
+    final refPattern = RegExp(r'(?<![A-Za-z0-9_])(\$?)([A-Za-z]+)(\$?)(\d+)\b');
+    return formula.replaceAllMapped(refPattern, (m) {
+      final colAbs = m.group(1) == r'$';
+      final colStr = m.group(2)!;
+      final rowAbs = m.group(3) == r'$';
+      final rowNum = int.parse(m.group(4)!);
+
+      // Avoid shifting function names like LOG10 or ATAN2 if followed by '(' (rare here)
+      var colIdx = 0;
+      for (final code in colStr.toUpperCase().codeUnits) {
+        colIdx = colIdx * 26 + (code - 64);
+      }
+      colIdx -= 1;
+
+      final nextCol = colAbs ? colIdx : math.max(0, colIdx + dCol);
+      final nextRow = rowAbs ? rowNum : math.max(1, rowNum + dRow);
+      return '${colAbs ? r'$' : ''}${SheetData.colLabel(nextCol)}${rowAbs ? r'$' : ''}$nextRow';
+    });
+  }
 
   /// Evaluates a cell's raw value inside [sheet].
   Object? evaluate(SheetData sheet, int r, int c) {

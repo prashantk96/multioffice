@@ -8,6 +8,10 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Office360</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Office360 uses the camera to scan documents, receipts, ID cards, and notes directly offline.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Office360 reads selected photos from your library for document scanning, cropping, and image optimization.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
