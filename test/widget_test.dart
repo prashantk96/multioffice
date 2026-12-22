@@ -1,0 +1,71 @@
+import 'dart:io';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:office360/app/bindings/initial_binding.dart';
+import 'package:office360/core/services/file_storage_service.dart';
+import 'package:office360/core/storage/local_db_service.dart';
+import 'package:office360/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  late Directory tempDir;
+
+  setUp(() async {
+    Get.reset();
+    SharedPreferences.setMockInitialValues({});
+    tempDir = await Directory.systemTemp.createTemp('office360_widget_test_');
+
+    final db = LocalDbService();
+    await db.init(customDirectoryPath: '${tempDir.path}/hive');
+    final storage = FileStorageService(db);
+    await storage.init(customRootPath: '${tempDir.path}/workspace');
+
+    Get.put<LocalDbService>(db, permanent: true);
+    Get.put<FileStorageService>(storage, permanent: true);
+    InitialBinding().dependencies();
+  });
+
+  tearDown(() async {
+    if (Get.isRegistered<LocalDbService>()) {
+      await Get.find<LocalDbService>().close();
+    }
+    Get.reset();
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  testWidgets('Office360 renders dashboard and switches navigation tabs', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const Office360App());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Office360'), findsWidgets);
+    expect(find.text('Quick Actions'), findsOneWidget);
+    expect(find.text('Favorite Tools'), findsOneWidget);
+
+    // Switch to Tools tab
+    await tester.tap(find.text('Tools'));
+    await tester.pumpAndSettle();
+    expect(find.text('Document Scanner'), findsWidgets);
+    expect(find.text('PDF Tools'), findsWidgets);
+
+    // Switch to Files tab
+    await tester.tap(find.text('Files'));
+    await tester.pumpAndSettle();
+    expect(find.text('Import File'), findsWidgets);
+
+    // Switch to Settings tab
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Appearance'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Privacy & Offline Mode'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Privacy & Offline Mode'), findsOneWidget);
+  });
+}
