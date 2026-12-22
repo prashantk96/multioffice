@@ -4,6 +4,7 @@ import 'package:archive/archive.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:xml/xml.dart';
+import '../constants/office_fonts.dart';
 import '../errors/app_exceptions.dart';
 
 enum DocAlign {
@@ -53,16 +54,16 @@ class OfficeDocument {
   bool showPageNumbers;
   final List<String> importWarnings;
 
-  static const List<OfficeFontPreset> fontPresets = [
-    OfficeFontPreset('Sans', 'sans-serif', 'system-ui, sans-serif', 'Calibri'),
-    OfficeFontPreset('Serif', 'serif', 'Georgia, serif', 'Georgia'),
-    OfficeFontPreset('Monospace', 'monospace', 'ui-monospace, monospace', 'Consolas'),
-    OfficeFontPreset('Times', 'Times New Roman', '"Times New Roman", serif', 'Times New Roman'),
-    OfficeFontPreset('Courier', 'Courier', '"Courier New", monospace', 'Courier New'),
-    OfficeFontPreset('Helvetica', 'Helvetica', 'Helvetica, Arial, sans-serif', 'Arial'),
-    OfficeFontPreset('Georgia', 'Georgia', 'Georgia, serif', 'Georgia'),
-    OfficeFontPreset('Roboto', 'Roboto', 'Roboto, sans-serif', 'Roboto'),
-  ];
+  static final List<OfficeFontPreset> fontPresets = OfficeFonts.all
+      .map(
+        (f) => OfficeFontPreset(
+          f.label,
+          f.flutterFamily,
+          f.cssFamily,
+          f.docxFont,
+        ),
+      )
+      .toList(growable: false);
 
   static const List<HighlightPreset> highlightPresets = [
     HighlightPreset('Yellow', 'yellow', 0xFFFEF08A),
@@ -400,10 +401,49 @@ abstract final class DocumentEngine {
     return '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 ${fontInfo.docxFont};}}\\fs${(doc.fontSize * 2).round()}\n$escaped\n}';
   }
 
-  static Future<Uint8List> exportPdf(OfficeDocument doc) async {
+  static Future<Uint8List> exportPdf(
+    OfficeDocument doc, {
+    Uint8List? customFontBytes,
+  }) async {
     final baseFormat =
         doc.isLandscape ? PdfPageFormat.a4.landscape : PdfPageFormat.a4;
-    final pdfDoc = pw.Document(title: doc.title, creator: 'Office360');
+    pw.ThemeData? theme;
+    if (customFontBytes != null && customFontBytes.isNotEmpty) {
+      try {
+        final ttf = pw.Font.ttf(ByteData.sublistView(customFontBytes));
+        theme = pw.ThemeData.withFont(
+          base: ttf,
+          bold: ttf,
+          italic: ttf,
+          boldItalic: ttf,
+        );
+      } catch (_) {
+        theme = null;
+      }
+    }
+    if (theme == null) {
+      final cat = OfficeFonts.byLabel(doc.fontFamily).category;
+      theme = switch (cat) {
+        OfficeFontCategory.serif => pw.ThemeData.withFont(
+            base: pw.Font.times(),
+            bold: pw.Font.timesBold(),
+            italic: pw.Font.timesItalic(),
+            boldItalic: pw.Font.timesBoldItalic(),
+          ),
+        OfficeFontCategory.mono => pw.ThemeData.withFont(
+            base: pw.Font.courier(),
+            bold: pw.Font.courierBold(),
+            italic: pw.Font.courierOblique(),
+            boldItalic: pw.Font.courierBoldOblique(),
+          ),
+        _ => null,
+      };
+    }
+    final pdfDoc = pw.Document(
+      title: doc.title,
+      creator: 'Office360',
+      theme: theme,
+    );
     final pwAlign = switch (doc.alignment) {
       DocAlign.center => pw.TextAlign.center,
       DocAlign.right => pw.TextAlign.right,

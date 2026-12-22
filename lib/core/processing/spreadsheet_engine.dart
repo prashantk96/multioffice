@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:xml/xml.dart';
+import '../constants/office_fonts.dart';
 import '../errors/app_exceptions.dart';
 
 enum CellFormatType {
@@ -34,14 +35,7 @@ class CellStyleData {
   final CellFormatType format;
   final bool hasBorder;
 
-  static const List<String> fontFamilies = [
-    'Sans',
-    'Serif',
-    'Monospace',
-    'Times',
-    'Courier',
-    'Helvetica',
-  ];
+  static List<String> get fontFamilies => OfficeFonts.labels;
 
   static const List<({String name, int hex})> fillPresets = [
     (name: 'Yellow', hex: 0xFFFEF08A),
@@ -110,14 +104,7 @@ class CellStyleData {
     );
   }
 
-  String get flutterFontFamily => switch (fontFamily) {
-        'Serif' => 'serif',
-        'Monospace' => 'monospace',
-        'Times' => 'Times New Roman',
-        'Courier' => 'Courier',
-        'Helvetica' => 'Helvetica',
-        _ => 'sans-serif',
-      };
+  String get flutterFontFamily => OfficeFonts.byLabel(fontFamily).flutterFamily;
 
   Map<String, dynamic> toMap() => {
         'bold': bold,

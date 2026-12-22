@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:office360/app/bindings/initial_binding.dart';
 import 'package:office360/core/services/file_storage_service.dart';
 import 'package:office360/core/storage/local_db_service.dart';
+import 'package:office360/features/dashboard/presentation/tools_hub_view.dart';
 import 'package:office360/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -43,14 +44,31 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Office360'), findsWidgets);
+    expect(find.text('Core Suite'), findsOneWidget);
+    expect(find.text('Word'), findsWidgets);
+    expect(find.text('Excel'), findsWidgets);
+    expect(find.text('PDF'), findsWidgets);
     expect(find.text('Quick Actions'), findsOneWidget);
     expect(find.text('Favorite Tools'), findsOneWidget);
 
     // Switch to Tools tab
     await tester.tap(find.text('Tools'));
     await tester.pumpAndSettle();
-    expect(find.text('Document Scanner'), findsWidgets);
+    expect(find.text('Featured Suite'), findsOneWidget);
     expect(find.text('PDF Tools'), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.text('Document Scanner'),
+      250,
+      scrollable: find
+          .descendant(
+            of: find.byType(ToolsHubView),
+            matching: find.byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            ),
+          )
+          .first,
+    );
+    expect(find.text('Document Scanner'), findsWidgets);
 
     // Switch to Files tab
     await tester.tap(find.text('Files'));

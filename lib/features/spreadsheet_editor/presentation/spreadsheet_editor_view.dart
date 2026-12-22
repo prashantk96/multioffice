@@ -4,9 +4,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import '../../../core/constants/office_fonts.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/spreadsheet_engine.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/font_picker_sheet.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 class _ClipboardRange {
@@ -1602,16 +1604,46 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                 children: [
-                  DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: selStyle.fontFamily,
-                      isDense: true,
-                      items: CellStyleData.fontFamilies
-                          .map((f) => DropdownMenuItem(value: f, child: Text(f, style: const TextStyle(fontSize: 12))))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) _updateSelectionStyle((s) => s.copyWith(fontFamily: v));
-                      },
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () async {
+                      final picked = await FontPickerSheet.show(
+                        context,
+                        selectedFont: selStyle.fontFamily,
+                        title: 'Cell Font (${OfficeFonts.all.length} fonts)',
+                      );
+                      if (picked != null) {
+                        _updateSelectionStyle((s) => s.copyWith(fontFamily: picked));
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).cardTheme.color,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.outlineVariant,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 108),
+                            child: Text(
+                              selStyle.fontFamily,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: selStyle.flutterFontFamily,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          const Icon(Icons.arrow_drop_down_rounded, size: 18),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(width: 6),

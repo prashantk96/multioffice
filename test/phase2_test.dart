@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:office360/core/constants/office_fonts.dart';
 import 'package:office360/core/processing/document_engine.dart';
 import 'package:office360/core/processing/pdf_engine.dart';
 import 'package:office360/core/processing/spreadsheet_engine.dart';
@@ -250,6 +252,53 @@ void main() {
       expect(m.isAnchor(0, 1), isFalse);
       sheet.unmergeSelection(0, 0, 0, 2);
       expect(sheet.mergeFor(0, 1), isNull);
+    });
+  });
+
+  group('OfficeFonts', () {
+    test('includes all 30 bundled fonts across every category and aliases', () {
+      expect(OfficeFonts.all.length, greaterThanOrEqualTo(34));
+      for (final cat in OfficeFontCategory.values) {
+        expect(
+          OfficeFonts.all.any((f) => f.category == cat),
+          isTrue,
+          reason: 'Expected at least one font in category ${cat.label}',
+        );
+      }
+      expect(OfficeFonts.byLabel('Times').flutterFamily, 'EB Garamond');
+      expect(OfficeFonts.byLabel('Poppins').flutterFamily, 'Poppins');
+      expect(OfficeFonts.signatureFonts.length, greaterThanOrEqualTo(5));
+      expect(CellStyleData.fontFamilies, OfficeFonts.labels);
+      expect(
+        const CellStyleData(fontFamily: 'Playfair Display').flutterFontFamily,
+        'Playfair Display',
+      );
+      expect(OfficeDocument.fontPresets.length, OfficeFonts.all.length);
+    });
+
+    test('every bundled font asset exists on disk', () {
+      for (final f in OfficeFonts.all) {
+        final path = f.assetPath;
+        if (path != null) {
+          expect(
+            File(path).existsSync(),
+            isTrue,
+            reason: 'Missing font asset $path for ${f.label}',
+          );
+        }
+      }
+    });
+
+    test('DocumentEngine.exportPdf embeds bundled font bytes cleanly', () async {
+      final bytes = File('assets/fonts/Poppins-Regular.ttf').readAsBytesSync();
+      final doc = OfficeDocument(
+        title: 'Font Test',
+        content: '# Hello Fonts\n\nRendered with ==yellow:Poppins==.',
+        fontFamily: 'Poppins',
+      );
+      final pdf = await DocumentEngine.exportPdf(doc, customFontBytes: bytes);
+      expect(pdf.length, greaterThan(500));
+      expect(String.fromCharCodes(pdf.take(4)), '%PDF');
     });
   });
 }

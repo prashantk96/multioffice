@@ -18,27 +18,47 @@ class CreateActionSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final actions = <_CreateOption>[
+    final coreActions = <_CreateOption>[
       _CreateOption(
         icon: Icons.description_rounded,
-        title: 'Word Document',
-        subtitle: 'DOCX, templates & PDF',
+        title: 'Word',
+        subtitle: 'DOCX & Fonts',
         color: AppColors.wordBlue,
+        badge: 'DOCX',
         onTap: () => Get.toNamed(AppRoutes.wordEditor),
       ),
       _CreateOption(
         icon: Icons.table_chart_rounded,
-        title: 'Spreadsheet',
-        subtitle: 'XLSX, formulas & charts',
+        title: 'Excel',
+        subtitle: 'Sheets & Formulas',
         color: AppColors.excelGreen,
+        badge: 'XLSX',
         onTap: () => Get.toNamed(AppRoutes.spreadsheetEditor),
       ),
+      _CreateOption(
+        icon: Icons.picture_as_pdf_rounded,
+        title: 'PDF',
+        subtitle: 'Edit & Merge',
+        color: AppColors.pdfRed,
+        badge: 'PDF',
+        onTap: () => Get.toNamed(AppRoutes.pdfTools, arguments: {'tab': 0}),
+      ),
+    ];
+
+    final actions = <_CreateOption>[
       _CreateOption(
         icon: Icons.document_scanner_rounded,
         title: 'Scan Document',
         subtitle: 'Crop, enhance & save PDF',
         color: AppColors.primaryIndigo,
         onTap: () => Get.toNamed(AppRoutes.documentScanner),
+      ),
+      _CreateOption(
+        icon: Icons.edit_document,
+        title: 'PDF Editor',
+        subtitle: 'Reorder, stamp & rotate',
+        color: AppColors.pdfRed,
+        onTap: () => Get.toNamed(AppRoutes.pdfEditor),
       ),
       _CreateOption(
         icon: Icons.draw_rounded,
@@ -60,13 +80,6 @@ class CreateActionSheet extends StatelessWidget {
         subtitle: 'Convert photos into PDF',
         color: AppColors.pdfRed,
         onTap: () => Get.toNamed(AppRoutes.pdfTools, arguments: {'tab': 3}),
-      ),
-      _CreateOption(
-        icon: Icons.call_merge_rounded,
-        title: 'Merge PDFs',
-        subtitle: 'Combine multiple PDFs',
-        color: AppColors.pdfRed,
-        onTap: () => Get.toNamed(AppRoutes.pdfTools, arguments: {'tab': 0}),
       ),
       _CreateOption(
         icon: Icons.sticky_note_2_rounded,
@@ -129,7 +142,87 @@ class CreateActionSheet extends StatelessWidget {
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                for (var i = 0; i < coreActions.length; i++) ...[
+                  Expanded(
+                    child: Material(
+                      color: coreActions[i].color,
+                      borderRadius: BorderRadius.circular(16),
+                      elevation: 2,
+                      shadowColor: coreActions[i].color.withValues(alpha: 0.35),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          coreActions[i].onTap();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 12,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    coreActions[i].icon,
+                                    color: Colors.white,
+                                    size: 22,
+                                  ),
+                                  const Spacer(),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.24),
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                    child: Text(
+                                      coreActions[i].badge ?? '',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 8.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                coreActions[i].title,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              Text(
+                                coreActions[i].subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (i < coreActions.length - 1) const SizedBox(width: 8),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
             GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -218,6 +311,7 @@ class _CreateOption {
   final String title;
   final String subtitle;
   final Color color;
+  final String? badge;
   final VoidCallback onTap;
 
   const _CreateOption({
@@ -225,6 +319,7 @@ class _CreateOption {
     required this.title,
     required this.subtitle,
     required this.color,
+    this.badge,
     required this.onTap,
   });
 }

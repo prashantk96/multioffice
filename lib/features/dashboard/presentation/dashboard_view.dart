@@ -10,6 +10,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/create_action_sheet.dart';
 import '../../../core/widgets/file_type_badge.dart';
 import '../../../core/widgets/section_header.dart';
+import '../../../core/widgets/suite_highlight_strip.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 import '../../settings/controllers/settings_controller.dart';
 
@@ -183,6 +184,10 @@ class DashboardView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 18),
+
+                // Highlighted Core Suite: Word, Excel & PDF
+                const SuiteHighlightStrip(heading: 'Core Suite'),
+                const SizedBox(height: 20),
 
                 // Quick Actions
                 if (!hidden.contains('quick_actions')) ...[

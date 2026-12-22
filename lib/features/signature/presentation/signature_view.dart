@@ -7,8 +7,10 @@ import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import '../../../core/constants/office_fonts.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/font_picker_sheet.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 /// Digital Signature & E-Sign Studio: draw/type/import signatures with
@@ -36,6 +38,7 @@ class _SignatureViewState extends State<SignatureView>
   // Type / Stamp metadata
   final _nameCtrl = TextEditingController();
   final _roleCtrl = TextEditingController();
+  String _typedFont = 'Dancing Script';
   bool _includeDate = true;
 
   // Imported image
@@ -94,9 +97,9 @@ class _SignatureViewState extends State<SignatureView>
       text: TextSpan(
         text: _nameCtrl.text.trim().isEmpty ? 'Signature' : _nameCtrl.text.trim(),
         style: TextStyle(
+          fontFamily: OfficeFonts.byLabel(_typedFont).flutterFamily,
           color: _inkColor,
-          fontSize: 72,
-          fontStyle: FontStyle.italic,
+          fontSize: 78,
           fontWeight: FontWeight.w500,
         ),
       ),
@@ -424,26 +427,67 @@ class _SignatureViewState extends State<SignatureView>
   }
 
   Widget _buildTypeTab() {
+    final fontSpec = OfficeFonts.byLabel(_typedFont);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         _metadataFields(),
+        const SizedBox(height: 14),
+        const Text(
+          'Signature Font Style',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ...OfficeFonts.signatureFonts.map(
+              (f) => ChoiceChip(
+                label: Text(
+                  f.label,
+                  style: TextStyle(fontFamily: f.flutterFamily, fontSize: 14),
+                ),
+                selected: _typedFont == f.label,
+                onSelected: (_) => setState(() => _typedFont = f.label),
+              ),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.font_download_outlined, size: 16),
+              label: const Text('More Fonts'),
+              onPressed: () async {
+                final picked = await FontPickerSheet.show(
+                  context,
+                  selectedFont: _typedFont,
+                  title: 'Signature Font',
+                );
+                if (picked != null) setState(() => _typedFont = picked);
+              },
+            ),
+          ],
+        ),
         const SizedBox(height: 16),
         Container(
-          height: 130,
+          height: 136,
           alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: Colors.grey.shade400),
           ),
-          child: Text(
-            _nameCtrl.text.trim().isEmpty ? 'Your Signature' : _nameCtrl.text.trim(),
-            style: TextStyle(
-              color: _inkColor,
-              fontSize: 38,
-              fontStyle: FontStyle.italic,
-              fontWeight: FontWeight.w500,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              _nameCtrl.text.trim().isEmpty
+                  ? 'Your Signature'
+                  : _nameCtrl.text.trim(),
+              style: TextStyle(
+                fontFamily: fontSpec.flutterFamily,
+                color: _inkColor,
+                fontSize: 44,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ),

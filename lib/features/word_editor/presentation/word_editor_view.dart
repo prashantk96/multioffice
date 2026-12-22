@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
+import '../../../core/constants/office_fonts.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/document_engine.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/font_picker_sheet.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 /// Enhanced Word Document Editor supporting multiple fonts, 7 color
@@ -231,7 +233,11 @@ class _WordEditorViewState extends State<WordEditorView> {
         case 'docx':
           bytes = DocumentEngine.exportDocx(_doc);
         case 'pdf':
-          bytes = await DocumentEngine.exportPdf(_doc);
+          final fontBytes = await OfficeFonts.loadFontBytes(_doc.fontFamily);
+          bytes = await DocumentEngine.exportPdf(
+            _doc,
+            customFontBytes: fontBytes,
+          );
         case 'html':
           bytes = Uint8List.fromList(utf8.encode(DocumentEngine.exportHtml(_doc)));
         case 'rtf':
@@ -262,7 +268,11 @@ class _WordEditorViewState extends State<WordEditorView> {
   Future<void> _printPreview() async {
     _doc.title = _titleCtrl.text.trim();
     _doc.content = _bodyCtrl.text;
-    final bytes = await DocumentEngine.exportPdf(_doc);
+    final fontBytes = await OfficeFonts.loadFontBytes(_doc.fontFamily);
+    final bytes = await DocumentEngine.exportPdf(
+      _doc,
+      customFontBytes: fontBytes,
+    );
     await Printing.layoutPdf(
       name: '${_doc.title}.pdf',
       onLayout: (_) async => bytes,
@@ -847,36 +857,46 @@ class _WordEditorViewState extends State<WordEditorView> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).cardTheme.color,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Theme.of(context).colorScheme.outlineVariant,
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () async {
+                    final picked = await FontPickerSheet.show(
+                      context,
+                      selectedFont: _doc.fontFamily,
+                      title: 'Document Font (${OfficeFonts.all.length} fonts)',
+                    );
+                    if (picked != null) {
+                      setState(() => _doc.fontFamily = picked);
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).cardTheme.color,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
                     ),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: _doc.fontFamily,
-                      isDense: true,
-                      items: OfficeDocument.fontPresets
-                          .map(
-                            (f) => DropdownMenuItem(
-                              value: f.label,
-                              child: Text(
-                                f.label,
-                                style: TextStyle(
-                                  fontFamily: f.flutterFamily,
-                                  fontSize: 12.5,
-                                ),
-                              ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.font_download_outlined, size: 16),
+                        const SizedBox(width: 5),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 118),
+                          child: Text(
+                            _doc.fontFamily,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: fontInfo.flutterFamily,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
                             ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setState(() => _doc.fontFamily = v);
-                      },
+                          ),
+                        ),
+                        const Icon(Icons.arrow_drop_down_rounded, size: 18),
+                      ],
                     ),
                   ),
                 ),
