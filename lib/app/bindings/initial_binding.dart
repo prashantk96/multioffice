@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+import '../../core/services/custom_font_service.dart';
 import '../../core/services/file_storage_service.dart';
 import '../../core/storage/local_db_service.dart';
 import '../../features/file_manager/controllers/file_manager_controller.dart';
@@ -10,6 +11,9 @@ class InitialBinding extends Bindings {
   void dependencies() {
     final db = Get.find<LocalDbService>();
     final storage = Get.find<FileStorageService>();
+    if (!Get.isRegistered<CustomFontService>()) {
+      Get.put<CustomFontService>(CustomFontService(db, storage), permanent: true);
+    }
     if (!Get.isRegistered<SettingsController>()) {
       Get.put(SettingsController(db, storage), permanent: true);
     }

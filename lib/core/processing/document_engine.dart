@@ -54,7 +54,7 @@ class OfficeDocument {
   bool showPageNumbers;
   final List<String> importWarnings;
 
-  static final List<OfficeFontPreset> fontPresets = OfficeFonts.all
+  static List<OfficeFontPreset> get fontPresets => OfficeFonts.all
       .map(
         (f) => OfficeFontPreset(
           f.label,

@@ -5,6 +5,7 @@ import 'app/localization/app_translations.dart';
 import 'app/routes/app_pages.dart';
 import 'app/routes/app_routes.dart';
 import 'app/themes/app_theme.dart';
+import 'core/services/custom_font_service.dart';
 import 'core/services/file_storage_service.dart';
 import 'core/storage/local_db_service.dart';
 import 'features/settings/controllers/settings_controller.dart';
@@ -16,9 +17,12 @@ Future<void> main() async {
   await db.init();
   final storage = FileStorageService(db);
   await storage.init();
+  final customFonts = CustomFontService(db, storage);
+  await customFonts.init();
 
   Get.put<LocalDbService>(db, permanent: true);
   Get.put<FileStorageService>(storage, permanent: true);
+  Get.put<CustomFontService>(customFonts, permanent: true);
   InitialBinding().dependencies();
 
   runApp(const Office360App());

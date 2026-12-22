@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../app/themes/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/constants/office_fonts.dart';
+import '../../../core/services/custom_font_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/section_header.dart';
 import '../controllers/settings_controller.dart';
 
@@ -182,6 +185,41 @@ class SettingsView extends StatelessWidget {
                   }).toList(),
                 ),
               ),
+            ),
+            const SizedBox(height: 18),
+
+            const SectionHeader(title: 'Fonts'),
+            Builder(
+              builder: (ctx) {
+                final fontSvc = Get.isRegistered<CustomFontService>()
+                    ? Get.find<CustomFontService>()
+                    : null;
+                final importedCount = fontSvc?.records.length ?? 0;
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.font_download_rounded),
+                    title: const Text('Manage & Import Fonts'),
+                    subtitle: Text(
+                      '${OfficeFonts.builtIn.length} built-in • $importedCount imported (.ttf / .otf)',
+                    ),
+                    trailing: FilledButton.tonal(
+                      onPressed: () => FontPickerSheet.show(
+                        ctx,
+                        selectedFont: 'Inter',
+                        title: 'Manage Fonts',
+                        autoSelectOnImport: false,
+                      ),
+                      child: const Text('Import'),
+                    ),
+                    onTap: () => FontPickerSheet.show(
+                      ctx,
+                      selectedFont: 'Inter',
+                      title: 'Manage Fonts',
+                      autoSelectOnImport: false,
+                    ),
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 18),
 

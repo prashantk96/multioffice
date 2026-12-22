@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 enum OfficeFontCategory {
+  custom('Custom'),
   sans('Sans'),
   serif('Serif'),
   display('Display'),
@@ -21,6 +22,9 @@ class OfficeFontSpec {
   final String docxFont;
   final OfficeFontCategory category;
   final String? assetPath;
+  final String? customId;
+  final String? filePath;
+  final int? sizeBytes;
   final String sampleText;
 
   const OfficeFontSpec({
@@ -30,16 +34,52 @@ class OfficeFontSpec {
     required this.docxFont,
     required this.category,
     this.assetPath,
+    this.customId,
+    this.filePath,
+    this.sizeBytes,
     this.sampleText = 'Office360 Aa Bb 123',
   });
 
   bool get isBundled => assetPath != null;
+  bool get isCustom => customId != null;
 }
 
-/// Shared catalog of 30 bundled offline-first fonts plus classic aliases for
-/// full backwards compatibility with previously saved documents and workbooks.
+/// Shared catalog of 30 bundled offline-first fonts, classic desktop aliases,
+/// and user-imported custom `.ttf`/`.otf` fonts.
 abstract final class OfficeFonts {
-  static const List<OfficeFontSpec> all = [
+  static final List<OfficeFontSpec> _customFonts = [];
+
+  /// Optional resolver wired by `CustomFontService` to read raw bytes of a
+  /// user-imported font for PDF export embedding.
+  static Future<Uint8List?> Function(OfficeFontSpec spec)? customBytesLoader;
+
+  /// Currently imported custom fonts (most recently added first).
+  static List<OfficeFontSpec> get customFonts =>
+      List.unmodifiable(_customFonts);
+
+  /// Replaces the active custom fonts registry.
+  static void setCustomFonts(Iterable<OfficeFontSpec> specs) {
+    _customFonts
+      ..clear()
+      ..addAll(specs);
+  }
+
+  /// Adds or replaces a custom font entry at the front of the registry.
+  static void registerCustomFont(OfficeFontSpec spec) {
+    _customFonts.removeWhere(
+      (f) =>
+          (spec.customId != null && f.customId == spec.customId) ||
+          f.label.toLowerCase() == spec.label.toLowerCase(),
+    );
+    _customFonts.insert(0, spec);
+  }
+
+  /// Removes a custom font by its stable ID.
+  static void unregisterCustomFont(String customId) {
+    _customFonts.removeWhere((f) => f.customId == customId);
+  }
+
+  static const List<OfficeFontSpec> builtIn = [
     // Classic system aliases (backwards compatibility)
     OfficeFontSpec(
       label: 'Sans',
@@ -361,12 +401,16 @@ abstract final class OfficeFonts {
     ),
   ];
 
+  /// All available fonts: user-imported custom fonts first, then built-in.
+  static List<OfficeFontSpec> get all =>
+      List.unmodifiable([..._customFonts, ...builtIn]);
+
   /// Labels list for dropdowns, spreadsheet styling, and validators.
   static List<String> get labels =>
       all.map((f) => f.label).toList(growable: false);
 
   /// Curated handwriting & script fonts for typed electronic signatures.
-  static List<OfficeFontSpec> get signatureFonts => all
+  static List<OfficeFontSpec> get signatureFonts => builtIn
       .where((f) =>
           f.label == 'Dancing Script' ||
           f.label == 'Great Vibes' ||
@@ -378,15 +422,26 @@ abstract final class OfficeFonts {
 
   static OfficeFontSpec byLabel(String label) {
     final lower = label.trim().toLowerCase();
-    for (final f in all) {
+    for (final f in _customFonts) {
       if (f.label.toLowerCase() == lower) return f;
     }
-    return all.first;
+    for (final f in builtIn) {
+      if (f.label.toLowerCase() == lower) return f;
+    }
+    return builtIn.first;
   }
 
-  /// Loads raw TTF bytes for PDF embedding when the selected font is bundled.
+  /// Loads raw TTF/OTF bytes for PDF embedding (checks custom imported fonts
+  /// first, then bundled assets).
   static Future<Uint8List?> loadFontBytes(String label) async {
     final spec = byLabel(label);
+    if (spec.isCustom && customBytesLoader != null) {
+      try {
+        return await customBytesLoader!(spec);
+      } catch (_) {
+        return null;
+      }
+    }
     final assetPath = spec.assetPath;
     if (assetPath == null) return null;
     try {

@@ -259,10 +259,11 @@ void main() {
     test('includes all 30 bundled fonts across every category and aliases', () {
       expect(OfficeFonts.all.length, greaterThanOrEqualTo(34));
       for (final cat in OfficeFontCategory.values) {
+        if (cat == OfficeFontCategory.custom) continue;
         expect(
-          OfficeFonts.all.any((f) => f.category == cat),
+          OfficeFonts.builtIn.any((f) => f.category == cat),
           isTrue,
-          reason: 'Expected at least one font in category ${cat.label}',
+          reason: 'Expected at least one built-in font in category ${cat.label}',
         );
       }
       expect(OfficeFonts.byLabel('Times').flutterFamily, 'EB Garamond');
