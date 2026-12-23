@@ -9,6 +9,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../../../core/constants/office_fonts.dart';
 import '../../../core/models/file_item.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
@@ -196,7 +197,12 @@ class _SignatureViewState extends State<SignatureView>
 
   Future<void> _exportSignedPdfSheet() async {
     final png = await _currentSignaturePng();
-    if (png == null) return;
+    if (png == null || !mounted) return;
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Export Signed PDF',
+    );
+    if (!allowed || !mounted) return;
     final doc = pw.Document(title: 'Electronic Signature Sheet', creator: 'Office360');
     final dateStr = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
     doc.addPage(

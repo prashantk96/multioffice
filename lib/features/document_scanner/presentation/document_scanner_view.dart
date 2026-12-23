@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:pdf/pdf.dart';
 import '../../../core/processing/image_engine.dart';
 import '../../../core/processing/pdf_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
@@ -232,6 +233,11 @@ class _DocumentScannerViewState extends State<DocumentScannerView> {
 
   Future<void> _exportPdf() async {
     if (_pages.isEmpty) return;
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save Scanned PDF',
+    );
+    if (!allowed || !mounted) return;
     setState(() => _busy = true);
     try {
       final pdfBytes = await PdfEngine.imagesToPdf(

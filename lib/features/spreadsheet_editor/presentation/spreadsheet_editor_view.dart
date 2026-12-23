@@ -7,6 +7,7 @@ import 'package:get/get.dart';
 import '../../../core/constants/office_fonts.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/spreadsheet_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
@@ -1091,6 +1092,11 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
   }
 
   Future<void> _export(String format) async {
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Export ${format.toUpperCase()} Sheet',
+    );
+    if (!allowed || !mounted) return;
     setState(() => _busy = true);
     try {
       final base = Formatters.sanitizeFilename(_workbook.title);

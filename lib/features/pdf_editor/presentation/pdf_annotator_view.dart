@@ -6,6 +6,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/pdf_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
@@ -88,6 +89,11 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
   Future<void> _saveOrganizedPdf() async {
     final src = _pdfBytes;
     if (src == null || _pageOrder.isEmpty) return;
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save Edited PDF',
+    );
+    if (!allowed || !mounted) return;
     setState(() => _busy = true);
     try {
       Uint8List result;

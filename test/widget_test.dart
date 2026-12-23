@@ -89,6 +89,12 @@ void main() {
       scrollable: find.byType(Scrollable).last,
     );
     expect(find.text('Privacy & Offline Mode'), findsOneWidget);
-    expect(find.text('Supportive Ads (Reasonable Only)'), findsOneWidget);
+    expect(find.text('Reward-Based & Minimal Ads'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('15-Min Ad-Free Export Pass'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('15-Min Ad-Free Export Pass'), findsOneWidget);
   });
 }

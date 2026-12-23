@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../core/processing/document_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 /// OCR & Extracted Text Workspace supporting English, Hindi, and Marathi
@@ -41,6 +42,11 @@ class _OcrViewState extends State<OcrView> {
       Get.snackbar('Empty Text', 'Enter or paste extracted text first.');
       return;
     }
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Export OCR ${ext.toUpperCase()}',
+    );
+    if (!allowed || !mounted) return;
     final doc = OfficeDocument(
       title: 'OCR_Extract_$_language',
       content: text,

@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import '../../../app/themes/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/office_fonts.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/services/custom_font_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
@@ -359,13 +360,55 @@ class SettingsView extends StatelessWidget {
                   ),
                   const Divider(height: 1),
                   SwitchListTile(
-                    title: const Text('Supportive Ads (Reasonable Only)'),
+                    title: const Text('Reward-Based & Minimal Ads'),
                     subtitle: const Text(
-                      'Subtle banner on Home & Tools bottom only. Never shown inside editors, PDF reader, or scanner.',
+                      'Optional rewarded ads unlock 15 min ad-free exports, PDF edits & shares. Subtle bottom banners on Home & Tools only.',
                     ),
                     value: ctrl.adsEnabled.value,
                     onChanged: ctrl.setAdsEnabled,
                   ),
+                  if (ctrl.adsEnabled.value) ...[
+                    const Divider(height: 1),
+                    ValueListenableBuilder<DateTime?>(
+                      valueListenable: AdService.passNotifier,
+                      builder: (ctx, _, _) {
+                        final active = AdService.hasActivePass;
+                        final mins = AdService.passRemainingMinutes;
+                        return ListTile(
+                          leading: Icon(
+                            active
+                                ? Icons.verified_rounded
+                                : Icons.card_giftcard_rounded,
+                            color: active
+                                ? AppColors.success
+                                : Theme.of(ctx).colorScheme.primary,
+                          ),
+                          title: Text(
+                            active
+                                ? 'Ad-Free Pass Active ($mins min left)'
+                                : '15-Min Ad-Free Export Pass',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            active
+                                ? 'All PDF edits, exports, conversions & shares are unlocked.'
+                                : 'Watch one short ad to unlock all saves, PDF edits & shares.',
+                          ),
+                          trailing: active
+                              ? const Icon(
+                                  Icons.check_circle_rounded,
+                                  color: AppColors.success,
+                                )
+                              : FilledButton.tonal(
+                                  onPressed: AdService.isReady
+                                      ? () => AdService.showRewardedPassAd()
+                                      : null,
+                                  child: const Text('Watch Ad'),
+                                ),
+                        );
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),

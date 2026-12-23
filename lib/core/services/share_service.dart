@@ -1,10 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'ad_service.dart';
 
 /// Cross-platform share & safe external link launcher with explicit user confirmation.
 abstract final class ShareService {
-  static Future<void> shareFile(String filePath, {String? text}) async {
+  static Future<void> shareFile(
+    String filePath, {
+    String? text,
+    BuildContext? context,
+  }) async {
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Share File',
+    );
+    if (!allowed) return;
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(filePath)],

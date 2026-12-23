@@ -7,6 +7,7 @@ import 'package:printing/printing.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/image_engine.dart';
 import '../../../core/processing/pdf_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/services/share_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
@@ -141,6 +142,11 @@ class _PdfToolsViewState extends State<PdfToolsView>
       Get.snackbar('Merge PDF', 'Add at least 2 PDF files to merge.');
       return;
     }
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Merge PDFs',
+    );
+    if (!allowed || !mounted) return;
     setState(() {
       _busy = true;
       _statusMessage = null;
@@ -173,6 +179,11 @@ class _PdfToolsViewState extends State<PdfToolsView>
       Get.snackbar('Split PDF', 'Select a PDF file first.');
       return;
     }
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Split PDF',
+    );
+    if (!allowed || !mounted) return;
     setState(() {
       _busy = true;
       _statusMessage = null;
@@ -205,6 +216,11 @@ class _PdfToolsViewState extends State<PdfToolsView>
       Get.snackbar('Compress PDF', 'Select a PDF file first.');
       return;
     }
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Compress PDF',
+    );
+    if (!allowed || !mounted) return;
     setState(() {
       _busy = true;
       _statusMessage = null;
@@ -271,6 +287,11 @@ class _PdfToolsViewState extends State<PdfToolsView>
       Get.snackbar('Image to PDF', 'Add at least one image.');
       return;
     }
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Convert Images to PDF',
+    );
+    if (!allowed || !mounted) return;
     setState(() {
       _busy = true;
       _statusMessage = null;
@@ -306,6 +327,11 @@ class _PdfToolsViewState extends State<PdfToolsView>
       Get.snackbar('Watermark & Pages', 'Select a PDF first.');
       return;
     }
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save Watermarked PDF',
+    );
+    if (!allowed || !mounted) return;
     setState(() {
       _busy = true;
       _statusMessage = null;

@@ -7,6 +7,7 @@ import '../../../core/processing/document_engine.dart';
 import '../../../core/processing/image_engine.dart';
 import '../../../core/processing/pdf_engine.dart';
 import '../../../core/processing/spreadsheet_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
@@ -51,7 +52,13 @@ class _FileConverterViewState extends State<FileConverterView> {
       allowedExtensions: _kind.inputs,
       dialogTitle: 'Select Files (${_kind.label})',
     );
-    if (files.isEmpty) return;
+    if (files.isEmpty || !mounted) return;
+
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Convert ${_kind.label}',
+    );
+    if (!allowed || !mounted) return;
 
     setState(() {
       _busy = true;

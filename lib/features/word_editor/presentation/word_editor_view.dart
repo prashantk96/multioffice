@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 import '../../../core/constants/office_fonts.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/document_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
@@ -225,6 +226,13 @@ class _WordEditorViewState extends State<WordEditorView> {
       );
       if (proceed != true) return;
     }
+
+    if (!mounted) return;
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save ${fmt.toUpperCase()} Document',
+    );
+    if (!allowed || !mounted) return;
 
     setState(() => _busy = true);
     try {
