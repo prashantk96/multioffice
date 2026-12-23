@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:printing/printing.dart';
+import '../../../app/routes/app_routes.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/models/pdf_bookmark.dart';
 import '../../../core/processing/pdf_engine.dart';
@@ -251,6 +252,19 @@ class _PdfReaderViewState extends State<PdfReaderView> {
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 ),
                 if (_pdfBytes != null && _error == null) ...[
+                  if (_file != null)
+                    LabeledToolButton(
+                      icon: Icons.edit_document,
+                      label: 'Edit',
+                      onPressed: () => Get.toNamed(
+                        AppRoutes.pdfEditor,
+                        arguments: {'file': _file},
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                    ),
                   LabeledToolButton(
                     icon: isBookmarked
                         ? Icons.bookmark_rounded

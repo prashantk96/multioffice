@@ -9,6 +9,7 @@ import 'app/themes/app_theme.dart';
 import 'core/services/ad_service.dart';
 import 'core/services/custom_font_service.dart';
 import 'core/services/file_storage_service.dart';
+import 'core/services/open_with_service.dart';
 import 'core/storage/local_db_service.dart';
 import 'features/settings/controllers/settings_controller.dart';
 
@@ -45,6 +46,7 @@ Future<void> main() async {
   // and offline app launch stays instant.
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(AdService.initialize());
+    unawaited(OpenWithService.initialize());
   });
 }
 

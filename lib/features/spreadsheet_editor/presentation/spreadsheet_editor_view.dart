@@ -1056,7 +1056,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
 
   void _loadBytes(String name, Uint8List bytes) {
     final lower = name.toLowerCase();
-    if (lower.endsWith('.xlsx')) {
+    if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm')) {
       _workbook = SpreadsheetIO.importXlsx(bytes, title: name.split('.').first);
     } else {
       final delim = lower.endsWith('.tsv') ? '\t' : ',';
