@@ -182,7 +182,12 @@ class _SignatureViewState extends State<SignatureView>
 
   Future<void> _savePng() async {
     final png = await _currentSignaturePng();
-    if (png == null) return;
+    if (png == null || !mounted) return;
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save Signature PNG',
+    );
+    if (!allowed || !mounted) return;
     final saved = await _filesCtrl.saveGeneratedFile(
       bytes: png,
       filename: 'Signature_${DateTime.now().millisecondsSinceEpoch}.png',

@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/models/note_item.dart';
 import '../../../core/processing/pdf_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/storage/local_db_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/empty_state_view.dart';
@@ -180,6 +181,11 @@ class _NotesViewState extends State<NotesView> {
   }
 
   Future<void> _exportNotePdf(NoteItem note) async {
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Export Note PDF',
+    );
+    if (!allowed || !mounted) return;
     final bytes = await PdfEngine.textToPdf(
       title: note.title,
       body: note.content,
@@ -195,6 +201,11 @@ class _NotesViewState extends State<NotesView> {
   }
 
   Future<void> _exportNoteTxt(NoteItem note) async {
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Export Note TXT',
+    );
+    if (!allowed || !mounted) return;
     final bytes = Uint8List.fromList(utf8.encode('${note.title}\n\n${note.content}'));
     final saved = await _filesCtrl.saveGeneratedFile(
       bytes: bytes,

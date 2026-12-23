@@ -275,6 +275,11 @@ class _WordEditorViewState extends State<WordEditorView> {
   }
 
   Future<void> _printPreview() async {
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Print Document',
+    );
+    if (!allowed || !mounted) return;
     _doc.title = _titleCtrl.text.trim();
     _doc.content = _bodyCtrl.text;
     final fontBytes = await OfficeFonts.loadFontBytes(_doc.fontFamily);

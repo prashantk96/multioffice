@@ -7,6 +7,7 @@ import '../../../app/routes/app_routes.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/models/pdf_bookmark.dart';
 import '../../../core/processing/pdf_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/services/share_service.dart';
 import '../../../core/storage/local_db_service.dart';
 import '../../../core/utils/formatters.dart';
@@ -298,6 +299,12 @@ class _PdfReaderViewState extends State<PdfReaderView> {
                           _showBookmarksSheet();
                         case 'print':
                           if (_pdfBytes != null) {
+                            final allowed =
+                                await AdService.confirmAndRunRewarded(
+                              context,
+                              actionLabel: 'Print PDF',
+                            );
+                            if (!allowed || !mounted) return;
                             await Printing.layoutPdf(
                               name: _file?.name ?? 'document.pdf',
                               onLayout: (_) async => _pdfBytes!,
@@ -308,6 +315,7 @@ class _PdfReaderViewState extends State<PdfReaderView> {
                             await ShareService.shareFile(
                               _file!.path,
                               text: _file!.name,
+                              context: context,
                             );
                           }
                       }

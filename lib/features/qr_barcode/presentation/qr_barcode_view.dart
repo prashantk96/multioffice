@@ -9,6 +9,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/models/qr_history_item.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/services/share_service.dart';
 import '../../../core/storage/local_db_service.dart';
 import '../../../core/utils/formatters.dart';
@@ -132,6 +133,11 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
   Future<void> _exportQrPng() async {
     final payload = _buildPayload();
     if (payload.isEmpty) return;
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save QR PNG',
+    );
+    if (!allowed || !mounted) return;
     final png = await _renderQrPng(payload);
     final saved = await _filesCtrl.saveGeneratedFile(
       bytes: png,
@@ -146,6 +152,11 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
   Future<void> _exportQrPdf() async {
     final payload = _buildPayload();
     if (payload.isEmpty) return;
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Export QR PDF',
+    );
+    if (!allowed || !mounted) return;
     final png = await _renderQrPng(payload);
     final doc = pw.Document();
     doc.addPage(
@@ -182,6 +193,11 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
   Future<void> _exportBarcodeSvg() async {
     final data = _barcodeCtrl.text.trim();
     if (data.isEmpty) return;
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save Barcode SVG',
+    );
+    if (!allowed || !mounted) return;
     try {
       final barcode = _barcodeKind == 'EAN13'
           ? bc.Barcode.ean13()

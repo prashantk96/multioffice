@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/archive_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
@@ -80,6 +81,11 @@ class _ArchiveToolsViewState extends State<ArchiveToolsView>
       Get.snackbar('Create ZIP', 'Add at least one file first.');
       return;
     }
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save ZIP Archive',
+    );
+    if (!allowed || !mounted) return;
     setState(() => _busy = true);
     try {
       final zipBytes = ArchiveEngine.createZip(_zipInputs);
@@ -107,6 +113,11 @@ class _ArchiveToolsViewState extends State<ArchiveToolsView>
       Get.snackbar('Extract', 'Select at least one file inside the archive.');
       return;
     }
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Extract Archive Files',
+    );
+    if (!allowed || !mounted) return;
     setState(() => _busy = true);
     try {
       final extracted = ArchiveEngine.extractSafe(

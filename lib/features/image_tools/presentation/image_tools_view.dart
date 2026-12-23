@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/image_engine.dart';
+import '../../../core/services/ad_service.dart';
 import '../../../core/services/share_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
@@ -115,6 +116,11 @@ class _ImageToolsViewState extends State<ImageToolsView>
       Get.snackbar('No image selected', 'Select at least one image first.');
       return;
     }
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save Resized Image',
+    );
+    if (!allowed || !mounted) return;
     setState(() => _busy = true);
     try {
       final tw = int.tryParse(_widthCtrl.text.trim());
@@ -168,6 +174,11 @@ class _ImageToolsViewState extends State<ImageToolsView>
       Get.snackbar('No image selected', 'Select at least one image first.');
       return;
     }
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save Compressed Image',
+    );
+    if (!allowed || !mounted) return;
     final customKb = int.tryParse(_customKbCtrl.text.trim()) ?? _targetKb;
     final targetBytes = (customKb.clamp(5, 10240)) * 1024;
     setState(() => _busy = true);

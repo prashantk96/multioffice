@@ -23,7 +23,16 @@ abstract final class ShareService {
     );
   }
 
-  static Future<void> shareText(String text, {String? subject}) async {
+  static Future<void> shareText(
+    String text, {
+    String? subject,
+    BuildContext? context,
+  }) async {
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Share Text',
+    );
+    if (!allowed) return;
     await SharePlus.instance.share(
       ShareParams(
         text: text,

@@ -268,6 +268,11 @@ class _DocumentScannerViewState extends State<DocumentScannerView> {
   Future<void> _exportJpg() async {
     final page = _active;
     if (page == null) return;
+    final allowed = await AdService.confirmAndRunRewarded(
+      context,
+      actionLabel: 'Save Scanned Image',
+    );
+    if (!allowed || !mounted) return;
     final saved = await _filesCtrl.saveGeneratedFile(
       bytes: page.processedBytes,
       filename:
