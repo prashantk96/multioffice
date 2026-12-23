@@ -16,21 +16,36 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final db = LocalDbService();
-  await db.init();
+  try {
+    await db.init();
+  } catch (e) {
+    debugPrint('LocalDbService init warning: $e');
+  }
   final storage = FileStorageService(db);
-  await storage.init();
+  try {
+    await storage.init();
+  } catch (e) {
+    debugPrint('FileStorageService init warning: $e');
+  }
   final customFonts = CustomFontService(db, storage);
-  await customFonts.init();
+  try {
+    await customFonts.init();
+  } catch (e) {
+    debugPrint('CustomFontService init warning: $e');
+  }
 
   Get.put<LocalDbService>(db, permanent: true);
   Get.put<FileStorageService>(storage, permanent: true);
   Get.put<CustomFontService>(customFonts, permanent: true);
   InitialBinding().dependencies();
 
-  // Non-blocking ad SDK startup so offline launch remains instant.
-  unawaited(AdService.initialize());
-
   runApp(const Office360App());
+
+  // Initialize AdMob strictly after the first frame so MainActivity is ready
+  // and offline app launch stays instant.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(AdService.initialize());
+  });
 }
 
 class Office360App extends StatelessWidget {

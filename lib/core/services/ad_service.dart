@@ -21,6 +21,7 @@ abstract final class AdService {
 
   static bool _initialized = false;
   static bool _initFailed = false;
+  static final ValueNotifier<bool> readyNotifier = ValueNotifier<bool>(false);
 
   /// True only on mobile platforms supported by the Google Mobile Ads SDK.
   static bool get isSupportedPlatform {
@@ -44,6 +45,7 @@ abstract final class AdService {
     try {
       await MobileAds.instance.initialize();
       _initialized = true;
+      readyNotifier.value = true;
     } catch (_) {
       _initFailed = true;
     }

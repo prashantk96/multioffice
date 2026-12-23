@@ -24,11 +24,20 @@ class _InlineAdBannerState extends State<InlineAdBanner> {
   @override
   void initState() {
     super.initState();
+    AdService.readyNotifier.addListener(_onSdkReadyChanged);
     _maybeLoadAd();
   }
 
+  void _onSdkReadyChanged() {
+    if (AdService.readyNotifier.value && _bannerAd == null) {
+      _maybeLoadAd();
+    }
+  }
+
   void _maybeLoadAd() {
-    if (_dismissedForSession || !AdService.isSupportedPlatform) return;
+    if (_dismissedForSession || !AdService.isSupportedPlatform || !AdService.isReady) {
+      return;
+    }
     if (Get.isRegistered<SettingsController>() &&
         !Get.find<SettingsController>().adsEnabled.value) {
       return;
@@ -52,6 +61,7 @@ class _InlineAdBannerState extends State<InlineAdBanner> {
 
   @override
   void dispose() {
+    AdService.readyNotifier.removeListener(_onSdkReadyChanged);
     _bannerAd?.dispose();
     super.dispose();
   }

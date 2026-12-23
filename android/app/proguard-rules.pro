@@ -1,0 +1,16 @@
+# Fixes immediate Android release startup crash in google_mobile_ads + R8 full mode
+# (https://github.com/googleads/googleads-mobile-flutter/issues/1532):
+# play-services-ads pulls WorkManager 2.7.0, whose InitializationProvider instantiates
+# WorkDatabase_Impl via reflection before MainActivity or Flutter starts.
+-keep class androidx.work.impl.WorkDatabase_Impl { <init>(); }
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.WorkerParameters
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
+# Keep Google Mobile Ads & UMP reflection entrypoints intact under R8
+-keep class com.google.android.gms.ads.MobileAdsInitProvider { *; }
+-keep class io.flutter.plugins.googlemobileads.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
