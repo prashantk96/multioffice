@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'app/bindings/initial_binding.dart';
@@ -5,6 +6,7 @@ import 'app/localization/app_translations.dart';
 import 'app/routes/app_pages.dart';
 import 'app/routes/app_routes.dart';
 import 'app/themes/app_theme.dart';
+import 'core/services/ad_service.dart';
 import 'core/services/custom_font_service.dart';
 import 'core/services/file_storage_service.dart';
 import 'core/storage/local_db_service.dart';
@@ -24,6 +26,9 @@ Future<void> main() async {
   Get.put<FileStorageService>(storage, permanent: true);
   Get.put<CustomFontService>(customFonts, permanent: true);
   InitialBinding().dependencies();
+
+  // Non-blocking ad SDK startup so offline launch remains instant.
+  unawaited(AdService.initialize());
 
   runApp(const Office360App());
 }

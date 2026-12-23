@@ -19,8 +19,9 @@ class SettingsController extends GetxController {
   static const _kDashboardLayout = 'dashboard_layout';
   static const _kHiddenSections = 'hidden_sections';
   static const _kAnalyticsOptIn = 'analytics_opt_in';
+  static const _kAdsEnabled = 'ads_enabled';
 
-  final Rx<ThemeMode> themeMode = ThemeMode.system.obs;
+  final Rx<ThemeMode> themeMode = ThemeMode.light.obs;
   final Rx<Color> accentColor = AppColors.primaryIndigo.obs;
   final RxString localeCode = 'en'.obs;
   final RxList<String> favoriteToolIds = <String>[
@@ -34,6 +35,7 @@ class SettingsController extends GetxController {
   final RxBool isGridLayout = true.obs;
   final RxSet<String> hiddenSections = <String>{}.obs;
   final RxBool analyticsOptIn = false.obs;
+  final RxBool adsEnabled = true.obs;
   final RxInt cacheBytes = 0.obs;
 
   @override
@@ -45,11 +47,11 @@ class SettingsController extends GetxController {
 
   void _loadPrefs() {
     final prefs = _db.prefs;
-    final modeStr = prefs.getString(_kThemeMode) ?? 'system';
+    final modeStr = prefs.getString(_kThemeMode) ?? 'light';
     themeMode.value = switch (modeStr) {
-      'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
+      'system' => ThemeMode.system,
+      _ => ThemeMode.light,
     };
 
     final accentVal = prefs.getInt(_kAccentColor);
@@ -72,6 +74,7 @@ class SettingsController extends GetxController {
     }
 
     analyticsOptIn.value = prefs.getBool(_kAnalyticsOptIn) ?? false;
+    adsEnabled.value = prefs.getBool(_kAdsEnabled) ?? true;
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -135,6 +138,11 @@ class SettingsController extends GetxController {
   Future<void> setAnalyticsOptIn(bool value) async {
     analyticsOptIn.value = value;
     await _db.prefs.setBool(_kAnalyticsOptIn, value);
+  }
+
+  Future<void> setAdsEnabled(bool value) async {
+    adsEnabled.value = value;
+    await _db.prefs.setBool(_kAdsEnabled, value);
   }
 
   Future<void> refreshCacheSize() async {

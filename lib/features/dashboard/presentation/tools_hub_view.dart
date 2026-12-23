@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../core/constants/tool_catalog.dart';
 import '../../../core/models/tool_item.dart';
+import '../../../core/widgets/inline_ad_banner.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/suite_highlight_strip.dart';
 import '../../settings/controllers/settings_controller.dart';
@@ -239,6 +240,8 @@ class _ToolsHubViewState extends State<ToolsHubView> {
                 ],
               );
             }),
+            // Reasonable, non-intrusive banner ad at bottom of Tools Hub only
+            const InlineAdBanner(placement: 'tools_bottom'),
           ],
         );
       }),

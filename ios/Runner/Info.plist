@@ -12,6 +12,9 @@
 	<string>Office360 uses the camera to scan documents, receipts, ID cards, and notes directly offline.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Office360 reads selected photos from your library for document scanning, cropping, and image optimization.</string>
+	<!-- Google AdMob official test App ID (replace with production App ID before App Store release) -->
+	<key>GADApplicationIdentifier</key>
+	<string>ca-app-pub-3940256099942544~1458002511</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

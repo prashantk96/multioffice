@@ -79,11 +79,16 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('Theme Mode'), findsOneWidget);
+    expect(find.text('Light'), findsWidgets);
+    expect(find.text('Dark'), findsOneWidget);
+    expect(find.text('Auto'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Privacy & Offline Mode'),
       300,
       scrollable: find.byType(Scrollable).last,
     );
     expect(find.text('Privacy & Offline Mode'), findsOneWidget);
+    expect(find.text('Supportive Ads (Reasonable Only)'), findsOneWidget);
   });
 }

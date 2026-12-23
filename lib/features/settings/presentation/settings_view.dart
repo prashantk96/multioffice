@@ -94,27 +94,107 @@ class SettingsView extends StatelessWidget {
             Card(
               child: Column(
                 children: [
-                  ListTile(
-                    leading: const Icon(Icons.brightness_6_rounded),
-                    title: Text('settings_theme'.tr),
-                    trailing: SegmentedButton<ThemeMode>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: ThemeMode.system,
-                          icon: Icon(Icons.auto_mode_rounded, size: 17),
-                        ),
-                        ButtonSegment(
-                          value: ThemeMode.light,
-                          icon: Icon(Icons.light_mode_rounded, size: 17),
-                        ),
-                        ButtonSegment(
-                          value: ThemeMode.dark,
-                          icon: Icon(Icons.dark_mode_rounded, size: 17),
-                        ),
-                      ],
-                      selected: {ctrl.themeMode.value},
-                      onSelectionChanged: (s) => ctrl.setThemeMode(s.first),
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: LayoutBuilder(
+                      builder: (ctx, constraints) {
+                        final modeLabel = switch (ctrl.themeMode.value) {
+                          ThemeMode.light => 'Light',
+                          ThemeMode.dark => 'Dark',
+                          ThemeMode.system => 'Auto',
+                        };
+                        final selector = SegmentedButton<ThemeMode>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: ThemeMode.light,
+                              icon: Icon(Icons.light_mode_rounded, size: 17),
+                              label: Text('Light', maxLines: 1, softWrap: false),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.dark,
+                              icon: Icon(Icons.dark_mode_rounded, size: 17),
+                              label: Text('Dark', maxLines: 1, softWrap: false),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.system,
+                              icon: Icon(Icons.auto_mode_rounded, size: 17),
+                              label: Text('Auto', maxLines: 1, softWrap: false),
+                            ),
+                          ],
+                          selected: {ctrl.themeMode.value},
+                          onSelectionChanged: (s) => ctrl.setThemeMode(s.first),
+                        );
+
+                        if (constraints.maxWidth >= 500) {
+                          return Row(
+                            children: [
+                              const Icon(Icons.brightness_6_rounded),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  'settings_theme'.tr,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              selector,
+                            ],
+                          );
+                        }
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.brightness_6_rounded),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'settings_theme'.tr,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: scheme.primaryContainer,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    modeLabel,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: scheme.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            SizedBox(width: double.infinity, child: selector),
+                          ],
+                        );
+                      },
                     ),
                   ),
                   const Divider(height: 1),
@@ -276,6 +356,15 @@ class SettingsView extends StatelessWidget {
                     subtitle: const Text('Disabled by default. Zero document data is ever sent.'),
                     value: ctrl.analyticsOptIn.value,
                     onChanged: ctrl.setAnalyticsOptIn,
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    title: const Text('Supportive Ads (Reasonable Only)'),
+                    subtitle: const Text(
+                      'Subtle banner on Home & Tools bottom only. Never shown inside editors, PDF reader, or scanner.',
+                    ),
+                    value: ctrl.adsEnabled.value,
+                    onChanged: ctrl.setAdsEnabled,
                   ),
                 ],
               ),

@@ -9,6 +9,7 @@ import '../../../core/models/tool_item.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/create_action_sheet.dart';
 import '../../../core/widgets/file_type_badge.dart';
+import '../../../core/widgets/inline_ad_banner.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/suite_highlight_strip.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
@@ -457,6 +458,8 @@ class DashboardView extends StatelessWidget {
                     }).toList(),
                   ),
                 ],
+                // Reasonable, non-intrusive banner ad at bottom of Home only
+                const InlineAdBanner(placement: 'dashboard_bottom'),
               ],
             ),
           );
