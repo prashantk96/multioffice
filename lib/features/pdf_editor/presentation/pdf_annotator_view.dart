@@ -11,6 +11,7 @@ import '../../../core/processing/pdf_editor_engine.dart';
 import '../../../core/processing/pdf_engine.dart';
 import '../../../core/services/ad_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 import 'pdf_editor_dialogs.dart';
@@ -58,6 +59,8 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
   String? _selectedElementId;
   int _activeColorHex = 0xFF1D4ED8;
   double _strokeWidth = 3.0;
+  double _highlightOpacity = 0.42;
+  String _defaultFontFamily = 'Inter';
   PdfShapeKind _activeShapeKind = PdfShapeKind.rect;
 
   // Live drawing state
@@ -226,26 +229,56 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
   }
 
   Future<void> _addTextBox({bool whiteOutPreset = false}) async {
-    final initial = whiteOutPreset
-        ? PdfTextElement(
-            id: 't_${DateTime.now().microsecondsSinceEpoch}',
-            x: 0.14,
-            y: 0.22,
-            w: 0.45,
-            h: 0.06,
-            text: '',
-            bgColorHex: 0xFFFFFFFF,
-          )
-        : null;
+    final initial = PdfTextElement(
+      id: 't_${DateTime.now().microsecondsSinceEpoch}',
+      x: 0.12,
+      y: whiteOutPreset ? 0.22 : 0.16,
+      w: 0.56,
+      h: 0.08,
+      text: '',
+      fontFamily: _defaultFontFamily,
+      bgColorHex: whiteOutPreset ? 0xFFFFFFFF : null,
+    );
     final el = await PdfEditorDialogs.showTextEditor(context, existing: initial);
     final pg = _activePage;
     if (el == null || pg == null) return;
     _pushUndoSnapshot();
     setState(() {
+      _defaultFontFamily = el.fontFamily;
       pg.elements.add(el);
       _selectedElementId = el.id;
       _tool = _EditorTool.select;
     });
+  }
+
+  Future<void> _pickQuickFont() async {
+    final pg = _activePage;
+    final selectedEl = (pg != null && _selectedElementId != null)
+        ? pg.elements.where((e) => e.id == _selectedElementId).firstOrNull
+        : null;
+    final currentFont =
+        selectedEl is PdfTextElement ? selectedEl.fontFamily : _defaultFontFamily;
+    final picked = await FontPickerSheet.show(
+      context,
+      selectedFont: currentFont,
+      title: selectedEl is PdfTextElement
+          ? 'Change Selected Text Font'
+          : 'Default Font for New Text',
+    );
+    if (picked == null || !mounted) return;
+    if (selectedEl is PdfTextElement) {
+      _pushUndoSnapshot();
+      setState(() {
+        selectedEl.fontFamily = picked;
+        _defaultFontFamily = picked;
+      });
+    } else {
+      setState(() => _defaultFontFamily = picked);
+      Get.snackbar(
+        'Font Selected',
+        'Using $picked — tap Add Text to write on this page.',
+      );
+    }
   }
 
   Future<void> _editSelectedElement() async {
@@ -470,6 +503,90 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
     );
   }
 
+  void _duplicateSelected() {
+    final pg = _activePage;
+    if (pg == null || _selectedElementId == null) return;
+    final el = pg.elements.where((e) => e.id == _selectedElementId).firstOrNull;
+    if (el == null) return;
+    _pushUndoSnapshot();
+    final copy = el.clone();
+    final newId = 'dup_${DateTime.now().microsecondsSinceEpoch}';
+    final shiftedX = (copy.x + 0.04).clamp(0.0, 0.85);
+    final shiftedY = (copy.y + 0.04).clamp(0.0, 0.85);
+    final rebuilt = switch (copy) {
+      PdfTextElement() => PdfTextElement(
+          id: newId,
+          x: shiftedX,
+          y: shiftedY,
+          w: copy.w,
+          h: copy.h,
+          text: copy.text,
+          fontFamily: copy.fontFamily,
+          fontSize: copy.fontSize,
+          colorHex: copy.colorHex,
+          bgColorHex: copy.bgColorHex,
+          borderColorHex: copy.borderColorHex,
+          bold: copy.bold,
+          italic: copy.italic,
+          underline: copy.underline,
+          textAlign: copy.textAlign,
+        ),
+      PdfImageElement() => PdfImageElement(
+          id: newId,
+          x: shiftedX,
+          y: shiftedY,
+          w: copy.w,
+          h: copy.h,
+          bytes: copy.bytes,
+          isSignature: copy.isSignature,
+          opacity: copy.opacity,
+        ),
+      PdfDrawElement() => PdfDrawElement(
+          id: newId,
+          points: copy.points
+              .map((p) => PdfDrawPoint((p.nx + 0.03).clamp(0, 1), (p.ny + 0.03).clamp(0, 1)))
+              .toList(),
+          colorHex: copy.colorHex,
+          strokeWidth: copy.strokeWidth,
+          opacity: copy.opacity,
+          isHighlighter: copy.isHighlighter,
+        ),
+      PdfShapeElement() => PdfShapeElement(
+          id: newId,
+          x: shiftedX,
+          y: shiftedY,
+          w: copy.w,
+          h: copy.h,
+          kind: copy.kind,
+          colorHex: copy.colorHex,
+          strokeWidth: copy.strokeWidth,
+          opacity: copy.opacity,
+        ),
+      PdfStampElement() => PdfStampElement(
+          id: newId,
+          x: shiftedX,
+          y: shiftedY,
+          w: copy.w,
+          h: copy.h,
+          text: copy.text,
+          colorHex: copy.colorHex,
+        ),
+      PdfNoteElement() => PdfNoteElement(
+          id: newId,
+          x: shiftedX,
+          y: shiftedY,
+          w: copy.w,
+          h: copy.h,
+          text: copy.text,
+          colorHex: copy.colorHex,
+        ),
+    };
+    setState(() {
+      pg.elements.add(rebuilt);
+      _selectedElementId = newId;
+    });
+  }
+
   void _deleteSelected() {
     final pg = _activePage;
     if (pg == null || _selectedElementId == null) return;
@@ -649,36 +766,161 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
               ),
             )
           else ...[
-            // Contextual sub-bar for active tool (Draw colors, Shape picker, Selected item actions)
+            // Contextual sub-bar for active tool / selected element
             if (selectedEl != null && _tool == _EditorTool.select)
               Container(
-                color: scheme.primaryContainer.withValues(alpha: 0.55),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                child: Row(
+                height: 46,
+                color: scheme.primaryContainer.withValues(alpha: 0.65),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: ListView(
+                  key: const ValueKey('ctx_selected'),
+                  scrollDirection: Axis.horizontal,
                   children: [
-                    Text(
-                      switch (selectedEl) {
-                        PdfTextElement() => 'Text Box',
-                        PdfImageElement() =>
-                          selectedEl.isSignature ? 'Signature' : 'Image',
-                        PdfDrawElement() => 'Drawing',
-                        PdfShapeElement() => selectedEl.kind.label,
-                        PdfStampElement() => 'Stamp',
-                        PdfNoteElement() => 'Comment Note',
-                      },
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(
+                          switch (selectedEl) {
+                            PdfTextElement() => 'Text',
+                            PdfImageElement() =>
+                              selectedEl.isSignature ? 'Signature' : 'Image',
+                            PdfDrawElement() => 'Drawing',
+                            PdfShapeElement() => selectedEl.kind.label,
+                            PdfStampElement() => 'Stamp',
+                            PdfNoteElement() => 'Note',
+                          },
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
                     ),
-                    const Spacer(),
-                    if (selectedEl is PdfTextElement || selectedEl is PdfNoteElement)
+                    if (selectedEl is PdfTextElement) ...[
+                      TextButton.icon(
+                        onPressed: _pickQuickFont,
+                        icon: const Icon(Icons.font_download_outlined, size: 16),
+                        label: Text(
+                          selectedEl.fontFamily,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Smaller',
+                        onPressed: () {
+                          _pushUndoSnapshot();
+                          setState(() {
+                            selectedEl.fontSize =
+                                (selectedEl.fontSize - 2).clamp(8, 48);
+                          });
+                        },
+                        icon: const Icon(Icons.remove_circle_outline, size: 18),
+                      ),
+                      Center(
+                        child: Text(
+                          '${selectedEl.fontSize.round()}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Larger',
+                        onPressed: () {
+                          _pushUndoSnapshot();
+                          setState(() {
+                            selectedEl.fontSize =
+                                (selectedEl.fontSize + 2).clamp(8, 48);
+                          });
+                        },
+                        icon: const Icon(Icons.add_circle_outline, size: 18),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Bold',
+                        isSelected: selectedEl.bold,
+                        onPressed: () {
+                          _pushUndoSnapshot();
+                          setState(() => selectedEl.bold = !selectedEl.bold);
+                        },
+                        icon: const Icon(Icons.format_bold_rounded, size: 18),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Italic',
+                        isSelected: selectedEl.italic,
+                        onPressed: () {
+                          _pushUndoSnapshot();
+                          setState(() => selectedEl.italic = !selectedEl.italic);
+                        },
+                        icon: const Icon(Icons.format_italic_rounded, size: 18),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Underline',
+                        isSelected: selectedEl.underline,
+                        onPressed: () {
+                          _pushUndoSnapshot();
+                          setState(
+                            () => selectedEl.underline = !selectedEl.underline,
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.format_underlined_rounded,
+                          size: 18,
+                        ),
+                      ),
+                    ],
+                    if (selectedEl is PdfImageElement) ...[
+                      const Center(
+                        child: Padding(
+                          padding: EdgeInsets.only(left: 6),
+                          child: Text(
+                            'Opacity',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 100,
+                        child: Slider(
+                          value: selectedEl.opacity,
+                          min: 0.2,
+                          max: 1.0,
+                          onChanged: (v) =>
+                              setState(() => selectedEl.opacity = v),
+                        ),
+                      ),
+                    ],
+                    if (selectedEl is PdfTextElement ||
+                        selectedEl is PdfNoteElement)
                       TextButton.icon(
                         onPressed: _editSelectedElement,
                         icon: const Icon(Icons.edit_rounded, size: 16),
                         label: const Text('Edit'),
                       ),
                     TextButton.icon(
+                      onPressed: _duplicateSelected,
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: const Text('Copy'),
+                    ),
+                    TextButton.icon(
                       onPressed: _deleteSelected,
-                      icon: Icon(Icons.delete_outline_rounded, size: 16, color: scheme.error),
-                      label: Text('Delete', style: TextStyle(color: scheme.error)),
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 16,
+                        color: scheme.error,
+                      ),
+                      label: Text(
+                        'Delete',
+                        style: TextStyle(color: scheme.error),
+                      ),
                     ),
                   ],
                 ),
@@ -691,25 +933,48 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
                 child: ListView(
+                  key: ValueKey('ctx_tool_${_tool.name}'),
                   scrollDirection: Axis.horizontal,
                   children: [
                     if (_tool == _EditorTool.shape) ...[
-                      for (final kind in PdfShapeKind.values.where((k) => k != PdfShapeKind.redact))
+                      for (final kind in PdfShapeKind.values
+                          .where((k) => k != PdfShapeKind.redact))
                         Padding(
                           padding: const EdgeInsets.only(right: 6, top: 6, bottom: 6),
                           child: ChoiceChip(
-                            label: Text(kind.label, style: const TextStyle(fontSize: 11)),
+                            label: Text(
+                              kind.label,
+                              style: const TextStyle(fontSize: 11),
+                            ),
                             selected: _activeShapeKind == kind,
-                            onSelected: (_) => setState(() => _activeShapeKind = kind),
+                            onSelected: (_) =>
+                                setState(() => _activeShapeKind = kind),
                           ),
                         ),
                       const VerticalDivider(width: 14),
                     ],
                     for (final c in (_tool == _EditorTool.highlight
-                        ? const [0xFFFEF08A, 0xFFBBF7D0, 0xFFBAE6FD, 0xFFFBCFE8, 0xFFFED7AA]
-                        : const [0xFF0F172A, 0xFF1D4ED8, 0xFFDC2626, 0xFF15803D, 0xFF7C3AED, 0xFFEA580C]))
+                        ? const [
+                            0xFFFEF08A,
+                            0xFFBBF7D0,
+                            0xFFBAE6FD,
+                            0xFFFBCFE8,
+                            0xFFFED7AA,
+                            0xFFDDD6FE,
+                          ]
+                        : const [
+                            0xFF0F172A,
+                            0xFF1D4ED8,
+                            0xFFDC2626,
+                            0xFF15803D,
+                            0xFF7C3AED,
+                            0xFFEA580C,
+                          ]))
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 10,
+                        ),
                         child: InkWell(
                           onTap: () => setState(() => _activeColorHex = c),
                           child: Container(
@@ -733,16 +998,40 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                       Center(
                         child: Text(
                           '${_strokeWidth.round()}px',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       SizedBox(
-                        width: 96,
+                        width: 90,
                         child: Slider(
                           value: _strokeWidth,
                           min: _tool == _EditorTool.highlight ? 8 : 1.5,
-                          max: _tool == _EditorTool.highlight ? 26 : 12,
+                          max: _tool == _EditorTool.highlight ? 28 : 12,
                           onChanged: (v) => setState(() => _strokeWidth = v),
+                        ),
+                      ),
+                    ],
+                    if (_tool == _EditorTool.highlight) ...[
+                      Center(
+                        child: Text(
+                          '${(_highlightOpacity * 100).round()}%',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 82,
+                        child: Slider(
+                          value: _highlightOpacity,
+                          min: 0.2,
+                          max: 0.75,
+                          onChanged: (v) =>
+                              setState(() => _highlightOpacity = v),
                         ),
                       ),
                     ],
@@ -757,6 +1046,21 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                 child: const Text(
                   'Drag across sensitive text/images to draw a permanent black redaction (burned out on export).',
                   style: TextStyle(color: Colors.white, fontSize: 11.5),
+                ),
+              )
+            else if (pg != null && pg.elements.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                color: scheme.primaryContainer.withValues(alpha: 0.35),
+                child: Text(
+                  'Tap Add Text, Edit Text, Font, Image, Draw, Highlight, or Shape below — drag items to move & resize.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
                 ),
               ),
 
@@ -786,11 +1090,13 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                 color: Theme.of(context).cardTheme.color,
                 border: Border(top: BorderSide(color: scheme.outlineVariant)),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Row(
                 children: [
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                     icon: const Icon(Icons.chevron_left_rounded),
                     onPressed: _currentPageIdx > 0
                         ? () {
@@ -802,12 +1108,21 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                           }
                         : null,
                   ),
-                  Text(
-                    'Page ${_currentPageIdx + 1} / ${_pages.length}',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  Flexible(
+                    child: Text(
+                      'Page ${_currentPageIdx + 1}/${_pages.length}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                    ),
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                     icon: const Icon(Icons.chevron_right_rounded),
                     onPressed: _currentPageIdx < _pages.length - 1
                         ? () {
@@ -821,14 +1136,21 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                   ),
                   const Spacer(),
                   TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                     onPressed: _addNewPage,
-                    icon: const Icon(Icons.note_add_rounded, size: 17),
+                    icon: const Icon(Icons.note_add_rounded, size: 16),
                     label: const Text('Add Page', style: TextStyle(fontSize: 12)),
                   ),
                   IconButton(
                     tooltip: 'Rotate Page 90°',
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.rotate_right_rounded, size: 20),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                    icon: const Icon(Icons.rotate_right_rounded, size: 19),
                     onPressed: () {
                       _pushUndoSnapshot();
                       setState(() {
@@ -840,100 +1162,212 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
               ),
             ),
 
-            // Bottom Labeled Tool Strip (all 12 tools clearly named!)
-            Container(
-              height: 58,
-              decoration: BoxDecoration(
-                color: Theme.of(context).cardTheme.color,
-                border: Border(top: BorderSide(color: scheme.outlineVariant)),
-              ),
-              child: SafeArea(
-                top: false,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  children: [
-                    LabeledToolButton(
-                      icon: Icons.touch_app_rounded,
-                      label: 'Select',
-                      isSelected: _tool == _EditorTool.select,
-                      onPressed: () => setState(() => _tool = _EditorTool.select),
+            // Bottom 2-Row Labeled Toolbar — every tool visible at a glance,
+            // safely above the Android gesture bar / iOS home indicator.
+            Material(
+              color: Theme.of(context).cardTheme.color,
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: scheme.outlineVariant)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.text_fields_rounded,
+                                label: 'Add Text',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                onPressed: () => _addTextBox(),
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.find_replace_rounded,
+                                label: 'Edit Text',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                onPressed: _openEditTextSheet,
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.font_download_outlined,
+                                label: 'Font',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                onPressed: _pickQuickFont,
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.add_photo_alternate_rounded,
+                                label: 'Image',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                onPressed: _insertImageFlow,
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.draw_rounded,
+                                label: 'Sign',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                onPressed: _insertSignature,
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.auto_awesome_motion_rounded,
+                                label: 'Pages',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                onPressed: _openPageManager,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.touch_app_rounded,
+                                label: 'Select',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                isSelected: _tool == _EditorTool.select,
+                                onPressed: () =>
+                                    setState(() => _tool = _EditorTool.select),
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.brush_rounded,
+                                label: 'Draw',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                isSelected: _tool == _EditorTool.draw,
+                                onPressed: () => setState(() {
+                                  _tool = _EditorTool.draw;
+                                  _selectedElementId = null;
+                                  if (_activeColorHex == 0xFFFEF08A) {
+                                    _activeColorHex = 0xFF1D4ED8;
+                                  }
+                                }),
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.highlight_rounded,
+                                label: 'Highlight',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                isSelected: _tool == _EditorTool.highlight,
+                                onPressed: () => setState(() {
+                                  _tool = _EditorTool.highlight;
+                                  _selectedElementId = null;
+                                  _activeColorHex = 0xFFFEF08A;
+                                  _strokeWidth = 14;
+                                }),
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.category_rounded,
+                                label: 'Shape',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                isSelected: _tool == _EditorTool.shape,
+                                onPressed: () => setState(() {
+                                  _tool = _EditorTool.shape;
+                                  _selectedElementId = null;
+                                }),
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.approval_rounded,
+                                label: 'Stamp',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                onPressed: _insertStamp,
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.visibility_off_rounded,
+                                label: 'Redact',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                isSelected: _tool == _EditorTool.redact,
+                                onPressed: () => setState(() {
+                                  _tool = _EditorTool.redact;
+                                  _selectedElementId = null;
+                                }),
+                              ),
+                            ),
+                            Expanded(
+                              child: LabeledToolButton(
+                                icon: Icons.sticky_note_2_rounded,
+                                label: 'Note',
+                                iconSize: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 4,
+                                ),
+                                onPressed: _insertNote,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                    LabeledToolButton(
-                      icon: Icons.text_fields_rounded,
-                      label: 'Add Text',
-                      onPressed: () => _addTextBox(),
-                    ),
-                    LabeledToolButton(
-                      icon: Icons.find_replace_rounded,
-                      label: 'Edit Text',
-                      onPressed: _openEditTextSheet,
-                    ),
-                    LabeledToolButton(
-                      icon: Icons.add_photo_alternate_rounded,
-                      label: 'Image',
-                      onPressed: _insertImageFlow,
-                    ),
-                    LabeledToolButton(
-                      icon: Icons.draw_rounded,
-                      label: 'Sign',
-                      onPressed: _insertSignature,
-                    ),
-                    LabeledToolButton(
-                      icon: Icons.brush_rounded,
-                      label: 'Draw',
-                      isSelected: _tool == _EditorTool.draw,
-                      onPressed: () => setState(() {
-                        _tool = _EditorTool.draw;
-                        _selectedElementId = null;
-                        if (_activeColorHex == 0xFFFEF08A) _activeColorHex = 0xFF1D4ED8;
-                      }),
-                    ),
-                    LabeledToolButton(
-                      icon: Icons.highlight_rounded,
-                      label: 'Highlight',
-                      isSelected: _tool == _EditorTool.highlight,
-                      onPressed: () => setState(() {
-                        _tool = _EditorTool.highlight;
-                        _selectedElementId = null;
-                        _activeColorHex = 0xFFFEF08A;
-                        _strokeWidth = 14;
-                      }),
-                    ),
-                    LabeledToolButton(
-                      icon: Icons.category_rounded,
-                      label: 'Shape',
-                      isSelected: _tool == _EditorTool.shape,
-                      onPressed: () => setState(() {
-                        _tool = _EditorTool.shape;
-                        _selectedElementId = null;
-                      }),
-                    ),
-                    LabeledToolButton(
-                      icon: Icons.approval_rounded,
-                      label: 'Stamp',
-                      onPressed: _insertStamp,
-                    ),
-                    LabeledToolButton(
-                      icon: Icons.visibility_off_rounded,
-                      label: 'Redact',
-                      isSelected: _tool == _EditorTool.redact,
-                      onPressed: () => setState(() {
-                        _tool = _EditorTool.redact;
-                        _selectedElementId = null;
-                      }),
-                    ),
-                    LabeledToolButton(
-                      icon: Icons.sticky_note_2_rounded,
-                      label: 'Note',
-                      onPressed: _insertNote,
-                    ),
-                    LabeledToolButton(
-                      icon: Icons.auto_awesome_motion_rounded,
-                      label: 'Pages',
-                      onPressed: _openPageManager,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -1019,7 +1453,7 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                                 points: List<PdfDrawPoint>.from(_activeStroke!),
                                 colorHex: _activeColorHex,
                                 strokeWidth: _strokeWidth,
-                                opacity: isHl ? 0.42 : 1.0,
+                                opacity: isHl ? _highlightOpacity : 1.0,
                                 isHighlighter: isHl,
                               ),
                             );
@@ -1088,7 +1522,9 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                         activeStroke: _activeStroke,
                         activeStrokeColor: Color(_activeColorHex),
                         activeStrokeWidth: _strokeWidth,
-                        activeStrokeIsHighlighter: _tool == _EditorTool.highlight,
+                        activeStrokeOpacity: _tool == _EditorTool.highlight
+                            ? _highlightOpacity
+                            : 1.0,
                         dragStart: _shapeDragStart,
                         dragCurrent: _shapeDragCurrent,
                         dragKind: _tool == _EditorTool.redact
@@ -1158,23 +1594,40 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
     Widget child;
     switch (el) {
       case PdfTextElement():
+        final align = switch (el.textAlign) {
+          'center' => TextAlign.center,
+          'right' => TextAlign.right,
+          _ => TextAlign.left,
+        };
         child = Container(
+          width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          color: el.bgColorHex != null ? Color(el.bgColorHex!) : null,
+          decoration: BoxDecoration(
+            color: el.bgColorHex != null ? Color(el.bgColorHex!) : null,
+            border: el.borderColorHex != null
+                ? Border.all(color: Color(el.borderColorHex!), width: 1.2)
+                : null,
+          ),
           child: Text(
             el.text,
+            textAlign: align,
             style: TextStyle(
               fontFamily: OfficeFonts.byLabel(el.fontFamily).flutterFamily,
               fontSize: (el.fontSize * (cw / 595.28)).clamp(7.0, 56.0),
               color: Color(el.colorHex),
               fontWeight: el.bold ? FontWeight.w700 : FontWeight.w400,
               fontStyle: el.italic ? FontStyle.italic : FontStyle.normal,
+              decoration:
+                  el.underline ? TextDecoration.underline : TextDecoration.none,
               height: 1.15,
             ),
           ),
         );
       case PdfImageElement():
-        child = Image.memory(el.bytes, fit: BoxFit.contain);
+        final img = Image.memory(el.bytes, fit: BoxFit.contain);
+        child = el.opacity < 0.99
+            ? Opacity(opacity: el.opacity.clamp(0.1, 1.0), child: img)
+            : img;
       case PdfStampElement():
         child = Container(
           alignment: Alignment.center,
@@ -1218,9 +1671,12 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
     return Positioned(
       left: left,
       top: top,
-      width: width,
-      height: el is PdfTextElement ? null : height,
+      width: isSelected ? (width + 12).clamp(38.0, cw - left) : width,
+      height: el is PdfTextElement
+          ? null
+          : (isSelected ? (height + 12).clamp(32.0, ch - top) : height),
       child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
         onTap: _tool == _EditorTool.select
             ? () => setState(() => _selectedElementId = el.id)
             : null,
@@ -1230,8 +1686,13 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                 _editSelectedElement();
               }
             : null,
-        onPanStart: isSelected ? (_) => _pushUndoSnapshot() : null,
-        onPanUpdate: isSelected
+        onPanStart: _tool == _EditorTool.select
+            ? (_) {
+                _pushUndoSnapshot();
+                setState(() => _selectedElementId = el.id);
+              }
+            : null,
+        onPanUpdate: _tool == _EditorTool.select
             ? (d) {
                 setState(() {
                   el.x = (el.x + d.delta.dx / cw).clamp(0.0, 0.95);
@@ -1240,24 +1701,30 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
               }
             : null,
         child: Stack(
-          clipBehavior: Clip.none,
           children: [
-            Container(
-              decoration: isSelected
-                  ? BoxDecoration(
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.primary,
-                        width: 1.5,
-                      ),
-                    )
-                  : null,
-              child: child,
+            Padding(
+              padding: EdgeInsets.only(
+                right: isSelected ? 12 : 0,
+                bottom: isSelected ? 12 : 0,
+              ),
+              child: Container(
+                decoration: isSelected
+                    ? BoxDecoration(
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.primary,
+                          width: 1.5,
+                        ),
+                      )
+                    : null,
+                child: child,
+              ),
             ),
             if (isSelected)
               Positioned(
-                right: -8,
-                bottom: -8,
+                right: 0,
+                bottom: 0,
                 child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onPanStart: (_) => _pushUndoSnapshot(),
                   onPanUpdate: (d) {
                     setState(() {
@@ -1266,12 +1733,17 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                     });
                   },
                   child: Container(
-                    width: 18,
-                    height: 18,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primary,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
+                    width: 24,
+                    height: 24,
+                    alignment: Alignment.center,
+                    child: Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primary,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                      ),
                     ),
                   ),
                 ),
@@ -1337,7 +1809,7 @@ class _VectorLayerPainter extends CustomPainter {
   final List<PdfDrawPoint>? activeStroke;
   final Color activeStrokeColor;
   final double activeStrokeWidth;
-  final bool activeStrokeIsHighlighter;
+  final double activeStrokeOpacity;
   final Offset? dragStart;
   final Offset? dragCurrent;
   final PdfShapeKind dragKind;
@@ -1347,7 +1819,7 @@ class _VectorLayerPainter extends CustomPainter {
     required this.activeStroke,
     required this.activeStrokeColor,
     required this.activeStrokeWidth,
-    required this.activeStrokeIsHighlighter,
+    required this.activeStrokeOpacity,
     required this.dragStart,
     required this.dragCurrent,
     required this.dragKind,
@@ -1387,6 +1859,15 @@ class _VectorLayerPainter extends CustomPainter {
               ..strokeWidth = strokeW
               ..style = PaintingStyle.stroke,
           );
+        case PdfShapeKind.roundedRect:
+          final r = math.min(12.0, math.min(rect.width, rect.height) / 4);
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect, Radius.circular(r)),
+            Paint()
+              ..color = color
+              ..strokeWidth = strokeW
+              ..style = PaintingStyle.stroke,
+          );
         case PdfShapeKind.circle:
           canvas.drawOval(
             rect,
@@ -1394,6 +1875,11 @@ class _VectorLayerPainter extends CustomPainter {
               ..color = color
               ..strokeWidth = strokeW
               ..style = PaintingStyle.stroke,
+          );
+        case PdfShapeKind.filledCircle:
+          canvas.drawOval(
+            rect,
+            Paint()..color = color.withValues(alpha: 0.38),
           );
         case PdfShapeKind.line:
           canvas.drawLine(
@@ -1431,6 +1917,103 @@ class _VectorLayerPainter extends CustomPainter {
             ),
             p,
           );
+        case PdfShapeKind.doubleArrow:
+          final p = Paint()
+            ..color = color
+            ..strokeWidth = strokeW
+            ..strokeCap = StrokeCap.round;
+          canvas.drawLine(rect.topLeft, rect.bottomRight, p);
+          final angle = math.atan2(
+            rect.bottomRight.dy - rect.topLeft.dy,
+            rect.bottomRight.dx - rect.topLeft.dx,
+          );
+          const head = 11.0;
+          canvas.drawLine(
+            rect.bottomRight,
+            Offset(
+              rect.bottomRight.dx - head * math.cos(angle - math.pi / 6),
+              rect.bottomRight.dy - head * math.sin(angle - math.pi / 6),
+            ),
+            p,
+          );
+          canvas.drawLine(
+            rect.bottomRight,
+            Offset(
+              rect.bottomRight.dx - head * math.cos(angle + math.pi / 6),
+              rect.bottomRight.dy - head * math.sin(angle + math.pi / 6),
+            ),
+            p,
+          );
+          canvas.drawLine(
+            rect.topLeft,
+            Offset(
+              rect.topLeft.dx + head * math.cos(angle - math.pi / 6),
+              rect.topLeft.dy + head * math.sin(angle - math.pi / 6),
+            ),
+            p,
+          );
+          canvas.drawLine(
+            rect.topLeft,
+            Offset(
+              rect.topLeft.dx + head * math.cos(angle + math.pi / 6),
+              rect.topLeft.dy + head * math.sin(angle + math.pi / 6),
+            ),
+            p,
+          );
+        case PdfShapeKind.check:
+          final path = Path()
+            ..moveTo(rect.left + rect.width * 0.12, rect.top + rect.height * 0.55)
+            ..lineTo(rect.left + rect.width * 0.42, rect.top + rect.height * 0.86)
+            ..lineTo(rect.left + rect.width * 0.88, rect.top + rect.height * 0.14);
+          canvas.drawPath(
+            path,
+            Paint()
+              ..color = color
+              ..strokeWidth = strokeW + 1.2
+              ..strokeCap = StrokeCap.round
+              ..strokeJoin = StrokeJoin.round
+              ..style = PaintingStyle.stroke,
+          );
+        case PdfShapeKind.cross:
+          final p = Paint()
+            ..color = color
+            ..strokeWidth = strokeW + 0.8
+            ..strokeCap = StrokeCap.round;
+          canvas.drawLine(
+            Offset(rect.left + rect.width * 0.15, rect.top + rect.height * 0.15),
+            Offset(rect.left + rect.width * 0.85, rect.top + rect.height * 0.85),
+            p,
+          );
+          canvas.drawLine(
+            Offset(rect.left + rect.width * 0.85, rect.top + rect.height * 0.15),
+            Offset(rect.left + rect.width * 0.15, rect.top + rect.height * 0.85),
+            p,
+          );
+        case PdfShapeKind.star:
+          final cx = rect.center.dx;
+          final cy = rect.center.dy;
+          final outerR = math.min(rect.width, rect.height) * 0.48;
+          final innerR = outerR * 0.42;
+          final path = Path();
+          for (var k = 0; k < 10; k++) {
+            final r = k.isEven ? outerR : innerR;
+            final a = -math.pi / 2 + k * math.pi / 5;
+            final pt = Offset(cx + r * math.cos(a), cy + r * math.sin(a));
+            if (k == 0) {
+              path.moveTo(pt.dx, pt.dy);
+            } else {
+              path.lineTo(pt.dx, pt.dy);
+            }
+          }
+          path.close();
+          canvas.drawPath(
+            path,
+            Paint()
+              ..color = color
+              ..strokeWidth = strokeW
+              ..strokeJoin = StrokeJoin.round
+              ..style = PaintingStyle.stroke,
+          );
       }
     }
 
@@ -1457,7 +2040,7 @@ class _VectorLayerPainter extends CustomPainter {
         activeStroke!,
         activeStrokeColor,
         activeStrokeWidth,
-        activeStrokeIsHighlighter ? 0.42 : 1.0,
+        activeStrokeOpacity,
       );
     }
     if (dragStart != null && dragCurrent != null) {

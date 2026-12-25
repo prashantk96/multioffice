@@ -33,10 +33,16 @@ enum PdfPageSizePreset {
 
 enum PdfShapeKind {
   rect('Rectangle'),
+  roundedRect('Rounded Box'),
   filledRect('Highlight Box'),
   circle('Circle'),
+  filledCircle('Filled Circle'),
   line('Line'),
   arrow('Arrow'),
+  doubleArrow('Double Arrow'),
+  check('Checkmark'),
+  cross('Cross Mark'),
+  star('Star'),
   redact('Redact (Blackout)');
 
   final String label;
@@ -68,8 +74,11 @@ class PdfTextElement extends PdfOverlayElement {
   double fontSize; // logical pt on A4-width reference
   int colorHex;
   int? bgColorHex;
+  int? borderColorHex;
   bool bold;
   bool italic;
+  bool underline;
+  String textAlign; // 'left' | 'center' | 'right'
 
   PdfTextElement({
     required super.id,
@@ -82,8 +91,11 @@ class PdfTextElement extends PdfOverlayElement {
     this.fontSize = 16,
     this.colorHex = 0xFF0F172A,
     this.bgColorHex,
+    this.borderColorHex,
     this.bold = false,
     this.italic = false,
+    this.underline = false,
+    this.textAlign = 'left',
   });
 
   @override
@@ -98,14 +110,18 @@ class PdfTextElement extends PdfOverlayElement {
         fontSize: fontSize,
         colorHex: colorHex,
         bgColorHex: bgColorHex,
+        borderColorHex: borderColorHex,
         bold: bold,
         italic: italic,
+        underline: underline,
+        textAlign: textAlign,
       );
 }
 
 class PdfImageElement extends PdfOverlayElement {
   final Uint8List bytes;
   final bool isSignature;
+  double opacity;
 
   PdfImageElement({
     required super.id,
@@ -115,6 +131,7 @@ class PdfImageElement extends PdfOverlayElement {
     super.h = 0.18,
     required this.bytes,
     this.isSignature = false,
+    this.opacity = 1.0,
   });
 
   @override
@@ -126,6 +143,7 @@ class PdfImageElement extends PdfOverlayElement {
         h: h,
         bytes: bytes,
         isSignature: isSignature,
+        opacity: opacity,
       );
 }
 
@@ -603,6 +621,11 @@ abstract final class PdfEditorEngine {
               switch (el) {
                 case PdfTextElement():
                   final font = loadedFonts[el.fontFamily];
+                  final align = switch (el.textAlign) {
+                    'center' => pw.TextAlign.center,
+                    'right' => pw.TextAlign.right,
+                    _ => pw.TextAlign.left,
+                  };
                   children.add(
                     pw.Positioned(
                       left: el.x * pwW,
@@ -613,13 +636,25 @@ abstract final class PdfEditorEngine {
                           horizontal: 3,
                           vertical: 2,
                         ),
-                        decoration: el.bgColorHex != null
+                        decoration: (el.bgColorHex != null ||
+                                el.borderColorHex != null)
                             ? pw.BoxDecoration(
-                                color: PdfColor.fromInt(el.bgColorHex!),
+                                color: el.bgColorHex != null
+                                    ? PdfColor.fromInt(el.bgColorHex!)
+                                    : null,
+                                border: el.borderColorHex != null
+                                    ? pw.Border.all(
+                                        color: PdfColor.fromInt(
+                                          el.borderColorHex!,
+                                        ),
+                                        width: 1.0,
+                                      )
+                                    : null,
                               )
                             : null,
                         child: pw.Text(
                           el.text,
+                          textAlign: align,
                           style: pw.TextStyle(
                             font: font,
                             fontSize: el.fontSize,
@@ -630,6 +665,9 @@ abstract final class PdfEditorEngine {
                             fontStyle: el.italic
                                 ? pw.FontStyle.italic
                                 : pw.FontStyle.normal,
+                            decoration: el.underline
+                                ? pw.TextDecoration.underline
+                                : pw.TextDecoration.none,
                           ),
                         ),
                       ),
@@ -637,15 +675,21 @@ abstract final class PdfEditorEngine {
                   );
                 case PdfImageElement():
                   final mem = pw.MemoryImage(el.bytes);
+                  final imgWidget = pw.SizedBox(
+                    width: (el.w * pwW).clamp(16.0, pwW),
+                    height: (el.h * pwH).clamp(16.0, pwH),
+                    child: pw.Image(mem, fit: pw.BoxFit.contain),
+                  );
                   children.add(
                     pw.Positioned(
                       left: el.x * pwW,
                       top: el.y * pwH,
-                      child: pw.SizedBox(
-                        width: (el.w * pwW).clamp(16.0, pwW),
-                        height: (el.h * pwH).clamp(16.0, pwH),
-                        child: pw.Image(mem, fit: pw.BoxFit.contain),
-                      ),
+                      child: el.opacity < 0.99
+                          ? pw.Opacity(
+                              opacity: el.opacity.clamp(0.1, 1.0),
+                              child: imgWidget,
+                            )
+                          : imgWidget,
                     ),
                   );
                 case PdfDrawElement():
@@ -699,6 +743,8 @@ abstract final class PdfEditorEngine {
                           final height = el.h * size.y;
                           final bottom = size.y - (el.y * size.y) - height;
                           final top = bottom + height;
+                          final cx = left + width / 2;
+                          final cy = bottom + height / 2;
                           final color = el.kind == PdfShapeKind.redact
                               ? PdfColors.black
                               : PdfColor.fromInt(el.colorHex);
@@ -723,17 +769,27 @@ abstract final class PdfEditorEngine {
                                 ..setLineWidth(el.strokeWidth)
                                 ..drawRect(left, bottom, width, height)
                                 ..strokePath();
+                            case PdfShapeKind.roundedRect:
+                              final r = math.min(12.0, math.min(width, height) / 4);
+                              canvas
+                                ..setStrokeColor(color)
+                                ..setLineWidth(el.strokeWidth)
+                                ..drawRRect(left, bottom, width, height, r, r)
+                                ..strokePath();
                             case PdfShapeKind.circle:
                               canvas
                                 ..setStrokeColor(color)
                                 ..setLineWidth(el.strokeWidth)
-                                ..drawEllipse(
-                                  left + width / 2,
-                                  bottom + height / 2,
-                                  width / 2,
-                                  height / 2,
-                                )
+                                ..drawEllipse(cx, cy, width / 2, height / 2)
                                 ..strokePath();
+                            case PdfShapeKind.filledCircle:
+                              canvas
+                                ..setGraphicState(
+                                  PdfGraphicState(fillOpacity: el.opacity * 0.45),
+                                )
+                                ..setFillColor(color)
+                                ..drawEllipse(cx, cy, width / 2, height / 2)
+                                ..fillPath();
                             case PdfShapeKind.line:
                               canvas
                                 ..setStrokeColor(color)
@@ -763,6 +819,78 @@ abstract final class PdfEditorEngine {
                                   x2 - head * math.cos(angle + math.pi / 6),
                                   y2 - head * math.sin(angle + math.pi / 6),
                                 )
+                                ..strokePath();
+                            case PdfShapeKind.doubleArrow:
+                              final x1 = left;
+                              final y1 = top;
+                              final x2 = left + width;
+                              final y2 = bottom;
+                              final angle = math.atan2(y2 - y1, x2 - x1);
+                              const head = 11.0;
+                              canvas
+                                ..setStrokeColor(color)
+                                ..setLineWidth(el.strokeWidth)
+                                ..moveTo(x1, y1)
+                                ..lineTo(x2, y2)
+                                ..moveTo(x2, y2)
+                                ..lineTo(
+                                  x2 - head * math.cos(angle - math.pi / 6),
+                                  y2 - head * math.sin(angle - math.pi / 6),
+                                )
+                                ..moveTo(x2, y2)
+                                ..lineTo(
+                                  x2 - head * math.cos(angle + math.pi / 6),
+                                  y2 - head * math.sin(angle + math.pi / 6),
+                                )
+                                ..moveTo(x1, y1)
+                                ..lineTo(
+                                  x1 + head * math.cos(angle - math.pi / 6),
+                                  y1 + head * math.sin(angle - math.pi / 6),
+                                )
+                                ..moveTo(x1, y1)
+                                ..lineTo(
+                                  x1 + head * math.cos(angle + math.pi / 6),
+                                  y1 + head * math.sin(angle + math.pi / 6),
+                                )
+                                ..strokePath();
+                            case PdfShapeKind.check:
+                              canvas
+                                ..setStrokeColor(color)
+                                ..setLineWidth(el.strokeWidth + 1.2)
+                                ..setLineCap(PdfLineCap.round)
+                                ..setLineJoin(PdfLineJoin.round)
+                                ..moveTo(left + width * 0.12, bottom + height * 0.45)
+                                ..lineTo(left + width * 0.42, bottom + height * 0.14)
+                                ..lineTo(left + width * 0.88, bottom + height * 0.86)
+                                ..strokePath();
+                            case PdfShapeKind.cross:
+                              canvas
+                                ..setStrokeColor(color)
+                                ..setLineWidth(el.strokeWidth + 0.8)
+                                ..setLineCap(PdfLineCap.round)
+                                ..moveTo(left + width * 0.15, top - height * 0.15)
+                                ..lineTo(left + width * 0.85, bottom + height * 0.15)
+                                ..moveTo(left + width * 0.85, top - height * 0.15)
+                                ..lineTo(left + width * 0.15, bottom + height * 0.15)
+                                ..strokePath();
+                            case PdfShapeKind.star:
+                              final outerR = math.min(width, height) * 0.48;
+                              final innerR = outerR * 0.42;
+                              for (var k = 0; k < 10; k++) {
+                                final r = k.isEven ? outerR : innerR;
+                                final a = math.pi / 2 + k * math.pi / 5;
+                                final px = cx + r * math.cos(a);
+                                final py = cy + r * math.sin(a);
+                                if (k == 0) {
+                                  canvas.moveTo(px, py);
+                                } else {
+                                  canvas.lineTo(px, py);
+                                }
+                              }
+                              canvas
+                                ..closePath()
+                                ..setStrokeColor(color)
+                                ..setLineWidth(el.strokeWidth)
                                 ..strokePath();
                           }
                           canvas.restoreContext();

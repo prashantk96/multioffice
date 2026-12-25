@@ -33,196 +33,10 @@ abstract final class PdfEditorDialogs {
     BuildContext context, {
     PdfTextElement? existing,
   }) {
-    final textCtrl = TextEditingController(text: existing?.text ?? '');
-    var fontFamily = existing?.fontFamily ?? 'Inter';
-    var fontSize = existing?.fontSize ?? 16.0;
-    var colorHex = existing?.colorHex ?? 0xFF0F172A;
-    int? bgColorHex = existing?.bgColorHex;
-    var bold = existing?.bold ?? false;
-    var italic = existing?.italic ?? false;
-
     return showDialog<PdfTextElement>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text(existing == null ? 'Add Text Box' : 'Edit Text Box'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: textCtrl,
-                  maxLines: 4,
-                  minLines: 2,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Text',
-                    hintText: 'Type text to place on page...',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await FontPickerSheet.show(
-                            ctx,
-                            selectedFont: fontFamily,
-                            title: 'PDF Text Font',
-                          );
-                          if (picked != null) {
-                            setDlg(() => fontFamily = picked);
-                          }
-                        },
-                        icon: const Icon(Icons.font_download_outlined, size: 17),
-                        label: Text(
-                          fontFamily,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: OfficeFonts.byLabel(fontFamily).flutterFamily,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton.filledTonal(
-                      isSelected: bold,
-                      tooltip: 'Bold',
-                      onPressed: () => setDlg(() => bold = !bold),
-                      icon: const Icon(Icons.format_bold_rounded, size: 19),
-                    ),
-                    IconButton.filledTonal(
-                      isSelected: italic,
-                      tooltip: 'Italic',
-                      onPressed: () => setDlg(() => italic = !italic),
-                      icon: const Icon(Icons.format_italic_rounded, size: 19),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Font Size: ${fontSize.round()} pt',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                Slider(
-                  value: fontSize,
-                  min: 8,
-                  max: 48,
-                  divisions: 40,
-                  onChanged: (v) => setDlg(() => fontSize = v),
-                ),
-                const Text(
-                  'Text Color',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  children: colorSwatches
-                      .map(
-                        (c) => InkWell(
-                          onTap: () => setDlg(() => colorHex = c),
-                          child: Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: Color(c),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: colorHex == c
-                                    ? Theme.of(ctx).colorScheme.primary
-                                    : Colors.black26,
-                                width: colorHex == c ? 3 : 1,
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Background (Use White to cover old text)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  children: bgSwatches
-                      .map(
-                        (c) => InkWell(
-                          onTap: () => setDlg(() => bgColorHex = c),
-                          child: Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: c == null ? Colors.transparent : Color(c),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: bgColorHex == c
-                                    ? Theme.of(ctx).colorScheme.primary
-                                    : Colors.black26,
-                                width: bgColorHex == c ? 3 : 1,
-                              ),
-                            ),
-                            child: c == null
-                                ? const Icon(Icons.block_rounded, size: 15, color: Colors.grey)
-                                : null,
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final t = textCtrl.text.trim();
-                if (t.isEmpty) return;
-                if (existing != null) {
-                  existing
-                    ..text = t
-                    ..fontFamily = fontFamily
-                    ..fontSize = fontSize
-                    ..colorHex = colorHex
-                    ..bgColorHex = bgColorHex
-                    ..bold = bold
-                    ..italic = italic;
-                  Navigator.of(ctx).pop(existing);
-                } else {
-                  Navigator.of(ctx).pop(
-                    PdfTextElement(
-                      id: 't_${DateTime.now().microsecondsSinceEpoch}',
-                      x: 0.12,
-                      y: 0.16,
-                      w: 0.50,
-                      h: 0.09,
-                      text: t,
-                      fontFamily: fontFamily,
-                      fontSize: fontSize,
-                      colorHex: colorHex,
-                      bgColorHex: bgColorHex,
-                      bold: bold,
-                      italic: italic,
-                    ),
-                  );
-                }
-              },
-              child: Text(existing == null ? 'Add to Page' : 'Update'),
-            ),
-          ],
-        ),
-      ),
-    ).whenComplete(textCtrl.dispose);
+      builder: (_) => _TextEditorDialog(existing: existing),
+    );
   }
 
   /// Opens a quick handwritten signature pad returning a crisp transparent PNG.
@@ -582,181 +396,233 @@ abstract final class PdfEditorDialogs {
     required void Function(Uint8List updatedBytes, int count) onReplaced,
     required VoidCallback onAddReplacementOverlay,
   }) async {
-    final extracted =
-        sourceBytes != null ? PdfEditorEngine.extractAllText(sourceBytes) : '';
+    var currentBytes = sourceBytes;
+    var extracted =
+        currentBytes != null ? PdfEditorEngine.extractAllText(currentBytes) : '';
     final findCtrl = TextEditingController();
     final repCtrl = TextEditingController();
     String? statusMsg;
+
+    List<String> buildQuickChips(String text) {
+      final seen = <String>{};
+      final out = <String>[];
+      for (final token in text.split(RegExp(r'\s+'))) {
+        final cleaned = token.trim();
+        if (cleaned.length < 2) continue;
+        if (seen.add(cleaned)) out.add(cleaned);
+        if (out.length >= 24) break;
+      }
+      return out;
+    }
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => FractionallySizedBox(
-          heightFactor: 0.78,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              18,
-              12,
-              18,
-              16 + MediaQuery.of(ctx).viewInsets.bottom,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Edit PDF Text & Extract',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Text(
-                    'Find & Replace edits real PDF content streams for standard text PDFs. For scanned images or subsetted fonts, use "Add White-Out Text Overlay".',
-                    style: TextStyle(fontSize: 11.5),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: findCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Find text',
-                          isDense: true,
+        builder: (ctx, setSheet) {
+          final chips = buildQuickChips(extracted);
+          return FractionallySizedBox(
+            heightFactor: 0.82,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                18,
+                12,
+                18,
+                16 + MediaQuery.of(ctx).viewInsets.bottom,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Edit PDF Text & Extract',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: repCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Replace with',
-                          isDense: true,
-                        ),
+                      IconButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close_rounded),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: sourceBytes == null
-                          ? null
-                          : () {
-                              final res = PdfEditorEngine.replaceTextInPdf(
-                                sourceBytes,
-                                findCtrl.text,
-                                repCtrl.text,
-                              );
-                              if (res.replacementCount > 0) {
-                                onReplaced(res.bytes, res.replacementCount);
-                                setSheet(() {
-                                  statusMsg =
-                                      'Replaced ${res.replacementCount} match(es) directly in PDF stream!';
-                                });
-                              } else {
-                                setSheet(() {
-                                  statusMsg = res.note ?? 'No matches found.';
-                                });
-                              }
-                            },
-                      icon: const Icon(Icons.find_replace_rounded, size: 17),
-                      label: const Text('Replace in PDF'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        onAddReplacementOverlay();
-                      },
-                      icon: const Icon(Icons.text_fields_rounded, size: 17),
-                      label: const Text('Add White-Out Overlay'),
-                    ),
-                  ],
-                ),
-                if (statusMsg != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    statusMsg!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: statusMsg!.startsWith('Replaced')
-                          ? Colors.green.shade700
-                          : Colors.orange.shade800,
-                    ),
+                    ],
                   ),
-                ],
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    const Text(
-                      'Extracted Text',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                    ),
-                    const Spacer(),
-                    if (extracted.isNotEmpty)
-                      TextButton.icon(
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: extracted));
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(content: Text('Copied extracted text')),
-                          );
-                        },
-                        icon: const Icon(Icons.copy_rounded, size: 16),
-                        label: const Text('Copy All'),
-                      ),
-                  ],
-                ),
-                Expanded(
-                  child: Container(
+                  Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: Theme.of(ctx).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                      color: Colors.blue.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: SingleChildScrollView(
-                      child: SelectableText(
-                        extracted.isEmpty
-                            ? (sourceBytes == null
-                                ? 'Open an existing PDF to extract or replace its text.'
-                                : 'No literal ASCII text detected on this PDF (it may be scanned or use subsetted fonts). Try OCR or Text Overlay.')
-                            : extracted,
-                        style: const TextStyle(fontSize: 12.5, height: 1.4),
+                    child: const Text(
+                      'Tap any word below or type Find & Replace to edit standard PDF text streams directly. For scanned pages or subsetted fonts, tap "Add White-Out Overlay" to cover and retype.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: findCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Find text (single word works best)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: repCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Replace with',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: currentBytes == null
+                            ? null
+                            : () {
+                                final res = PdfEditorEngine.replaceTextInPdf(
+                                  currentBytes!,
+                                  findCtrl.text,
+                                  repCtrl.text,
+                                );
+                                if (res.replacementCount > 0) {
+                                  currentBytes = res.bytes;
+                                  final nextText =
+                                      PdfEditorEngine.extractAllText(res.bytes);
+                                  onReplaced(res.bytes, res.replacementCount);
+                                  setSheet(() {
+                                    extracted = nextText;
+                                    statusMsg =
+                                        'Replaced ${res.replacementCount} match(es) directly in PDF stream!';
+                                  });
+                                } else {
+                                  setSheet(() {
+                                    statusMsg = res.note ?? 'No matches found.';
+                                  });
+                                }
+                              },
+                        icon: const Icon(Icons.find_replace_rounded, size: 17),
+                        label: const Text('Replace in PDF'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          onAddReplacementOverlay();
+                        },
+                        icon: const Icon(Icons.text_fields_rounded, size: 17),
+                        label: const Text('Add White-Out Overlay'),
+                      ),
+                    ],
+                  ),
+                  if (statusMsg != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      statusMsg!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: statusMsg!.startsWith('Replaced')
+                            ? Colors.green.shade700
+                            : Colors.orange.shade800,
+                      ),
+                    ),
+                  ],
+                  if (chips.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Tap a word to edit:',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                    ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      height: 36,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: chips.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 6),
+                        itemBuilder: (_, i) => ActionChip(
+                          label: Text(
+                            chips[i],
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () {
+                            findCtrl.text = chips[i];
+                            repCtrl.text = chips[i];
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Text(
+                        'Extracted Text',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                      const Spacer(),
+                      if (extracted.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: extracted));
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              const SnackBar(content: Text('Copied extracted text')),
+                            );
+                          },
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          label: const Text('Copy All'),
+                        ),
+                    ],
+                  ),
+                  Expanded(
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx)
+                            .colorScheme
+                            .surfaceContainerHighest
+                            .withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: SingleChildScrollView(
+                        child: SelectableText(
+                          extracted.isEmpty
+                              ? (currentBytes == null
+                                  ? 'Open an existing PDF to extract or replace its text.'
+                                  : 'No literal ASCII text detected on this PDF (it may be scanned or use subsetted fonts). Try OCR or Add White-Out Overlay.')
+                              : extracted,
+                          style: const TextStyle(fontSize: 12.5, height: 1.4),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
 
-    findCtrl.dispose();
-    repCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 350), () {
+      findCtrl.dispose();
+      repCtrl.dispose();
+    });
   }
 
   /// Opens the visual Page Organizer + Global Watermark/Page Numbers sheet.
@@ -1002,3 +868,271 @@ class _SignaturePadPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SignaturePadPainter oldDelegate) => true;
 }
+
+class _TextEditorDialog extends StatefulWidget {
+  final PdfTextElement? existing;
+  const _TextEditorDialog({this.existing});
+
+  @override
+  State<_TextEditorDialog> createState() => _TextEditorDialogState();
+}
+
+class _TextEditorDialogState extends State<_TextEditorDialog> {
+  late final TextEditingController _textCtrl;
+  late String _fontFamily;
+  late double _fontSize;
+  late int _colorHex;
+  int? _bgColorHex;
+  int? _borderColorHex;
+  late bool _bold;
+  late bool _italic;
+  late bool _underline;
+  late String _textAlign;
+
+  bool get _isNew => widget.existing == null || widget.existing!.text.isEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _textCtrl = TextEditingController(text: e?.text ?? '');
+    _fontFamily = e?.fontFamily ?? 'Inter';
+    _fontSize = e?.fontSize ?? 16.0;
+    _colorHex = e?.colorHex ?? 0xFF0F172A;
+    _bgColorHex = e?.bgColorHex;
+    _borderColorHex = e?.borderColorHex;
+    _bold = e?.bold ?? false;
+    _italic = e?.italic ?? false;
+    _underline = e?.underline ?? false;
+    _textAlign = e?.textAlign ?? 'left';
+  }
+
+  @override
+  void dispose() {
+    _textCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Text(_isNew ? 'Add Text Box' : 'Edit Text Box'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _textCtrl,
+              maxLines: 4,
+              minLines: 2,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Text',
+                hintText: 'Type text to place on page...',
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final picked = await FontPickerSheet.show(
+                    context,
+                    selectedFont: _fontFamily,
+                    title: 'PDF Text Font',
+                  );
+                  if (picked != null && mounted) {
+                    setState(() => _fontFamily = picked);
+                  }
+                },
+                icon: const Icon(Icons.font_download_outlined, size: 17),
+                label: Text(
+                  _fontFamily,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: OfficeFonts.byLabel(_fontFamily).flutterFamily,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                IconButton.filledTonal(
+                  isSelected: _bold,
+                  tooltip: 'Bold',
+                  onPressed: () => setState(() => _bold = !_bold),
+                  icon: const Icon(Icons.format_bold_rounded, size: 19),
+                ),
+                IconButton.filledTonal(
+                  isSelected: _italic,
+                  tooltip: 'Italic',
+                  onPressed: () => setState(() => _italic = !_italic),
+                  icon: const Icon(Icons.format_italic_rounded, size: 19),
+                ),
+                IconButton.filledTonal(
+                  isSelected: _underline,
+                  tooltip: 'Underline',
+                  onPressed: () => setState(() => _underline = !_underline),
+                  icon: const Icon(Icons.format_underlined_rounded, size: 19),
+                ),
+                IconButton.filledTonal(
+                  isSelected: _textAlign == 'left',
+                  tooltip: 'Align Left',
+                  onPressed: () => setState(() => _textAlign = 'left'),
+                  icon: const Icon(Icons.format_align_left_rounded, size: 19),
+                ),
+                IconButton.filledTonal(
+                  isSelected: _textAlign == 'center',
+                  tooltip: 'Align Center',
+                  onPressed: () => setState(() => _textAlign = 'center'),
+                  icon: const Icon(Icons.format_align_center_rounded, size: 19),
+                ),
+                IconButton.filledTonal(
+                  isSelected: _textAlign == 'right',
+                  tooltip: 'Align Right',
+                  onPressed: () => setState(() => _textAlign = 'right'),
+                  icon: const Icon(Icons.format_align_right_rounded, size: 19),
+                ),
+                FilterChip(
+                  label: const Text('Border', style: TextStyle(fontSize: 11.5)),
+                  selected: _borderColorHex != null,
+                  onSelected: (v) => setState(
+                    () => _borderColorHex = v ? _colorHex : null,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Font Size: ${_fontSize.round()} pt',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            Slider(
+              value: _fontSize,
+              min: 8,
+              max: 48,
+              divisions: 40,
+              onChanged: (v) => setState(() => _fontSize = v),
+            ),
+            const Text(
+              'Text Color',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: PdfEditorDialogs.colorSwatches
+                  .map(
+                    (c) => InkWell(
+                      onTap: () => setState(() {
+                        _colorHex = c;
+                        if (_borderColorHex != null) _borderColorHex = c;
+                      }),
+                      child: Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: Color(c),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _colorHex == c ? scheme.primary : Colors.black26,
+                            width: _colorHex == c ? 3 : 1,
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Background (Use White to cover old text)',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: PdfEditorDialogs.bgSwatches
+                  .map(
+                    (c) => InkWell(
+                      onTap: () => setState(() => _bgColorHex = c),
+                      child: Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: c == null ? Colors.transparent : Color(c),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _bgColorHex == c ? scheme.primary : Colors.black26,
+                            width: _bgColorHex == c ? 3 : 1,
+                          ),
+                        ),
+                        child: c == null
+                            ? const Icon(Icons.block_rounded, size: 15, color: Colors.grey)
+                            : null,
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final t = _textCtrl.text.trim();
+            if (t.isEmpty) return;
+            final existing = widget.existing;
+            if (existing != null) {
+              existing
+                ..text = t
+                ..fontFamily = _fontFamily
+                ..fontSize = _fontSize
+                ..colorHex = _colorHex
+                ..bgColorHex = _bgColorHex
+                ..borderColorHex = _borderColorHex
+                ..bold = _bold
+                ..italic = _italic
+                ..underline = _underline
+                ..textAlign = _textAlign;
+              Navigator.of(context).pop(existing);
+            } else {
+              Navigator.of(context).pop(
+                PdfTextElement(
+                  id: 't_${DateTime.now().microsecondsSinceEpoch}',
+                  x: 0.12,
+                  y: 0.16,
+                  w: 0.56,
+                  h: 0.09,
+                  text: t,
+                  fontFamily: _fontFamily,
+                  fontSize: _fontSize,
+                  colorHex: _colorHex,
+                  bgColorHex: _bgColorHex,
+                  borderColorHex: _borderColorHex,
+                  bold: _bold,
+                  italic: _italic,
+                  underline: _underline,
+                  textAlign: _textAlign,
+                ),
+              );
+            }
+          },
+          child: Text(_isNew ? 'Add to Page' : 'Update'),
+        ),
+      ],
+    );
+  }
+}
+

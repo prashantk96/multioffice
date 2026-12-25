@@ -603,7 +603,16 @@ class _PdfReaderViewState extends State<PdfReaderView> {
               onPressed: () => setState(() => _fullscreen = false),
               child: const Icon(Icons.fullscreen_exit_rounded),
             )
-          : null,
+          : (_pdfBytes != null && _error == null && _file != null)
+              ? FloatingActionButton.extended(
+                  onPressed: () => Get.toNamed(
+                    AppRoutes.pdfEditor,
+                    arguments: {'file': _file},
+                  ),
+                  icon: const Icon(Icons.edit_document),
+                  label: const Text('Edit PDF'),
+                )
+              : null,
     );
   }
 
