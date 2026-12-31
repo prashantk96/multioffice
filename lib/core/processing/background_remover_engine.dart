@@ -387,21 +387,24 @@ abstract final class BackgroundRemoverEngine {
   }
 
   /// Converts a `0.0..1.0` AI person confidence map (from ML Kit) into a clean,
-  /// soft-edged [BgCutoutData] mask in milliseconds so Sensitivity & Edge sliders
-  /// respond instantaneously without re-running the neural network.
+  /// hair-refined [BgCutoutData] mask so `Person Fit`, `Edge`, `Trim`, and
+  /// `Hair Refine` respond instantaneously without re-running the neural network.
   static BgCutoutData buildCutoutFromConfidenceMask({
     required int width,
     required int height,
     required Uint8List rgbBytes,
     required Float32List confidences,
-    double sensitivity = 45,
+    double sensitivity = 40,
     int featherRadius = 1,
+    int edgeTrim = 0,
+    bool refineHair = true,
   }) {
     final n = width * height;
     final alpha = Uint8List(n);
-    // Higher sensitivity removes more background around hair/edges.
-    final center = (0.85 - sensitivity.clamp(0.0, 100.0) * 0.0062).clamp(0.20, 0.85);
-    const halfBand = 0.14;
+    // Higher sensitivity ("Person Fit") retains more soft hair/edge pixels;
+    // lower sensitivity tightens the silhouette to shave off halo background.
+    final center = (0.88 - sensitivity.clamp(0.0, 100.0) * 0.0060).clamp(0.22, 0.88);
+    const halfBand = 0.12;
     final lo = (center - halfBand).clamp(0.0, 1.0);
     final hi = (center + halfBand).clamp(0.01, 1.0);
     final span = math.max(0.01, hi - lo);
@@ -410,7 +413,6 @@ abstract final class BackgroundRemoverEngine {
     var bgG = 0.0;
     var bgB = 0.0;
     var bgCnt = 0;
-    var removedCount = 0;
 
     for (var i = 0; i < n; i++) {
       final c = confidences[i].clamp(0.0, 1.0);
@@ -420,12 +422,11 @@ abstract final class BackgroundRemoverEngine {
       } else if (c >= hi) {
         a = 255;
       } else {
-        // Smoothstep S-curve for natural hair & shoulder edges.
+        // Smoothstep S-curve for crisp body & natural edge falloff.
         final t = ((c - lo) / span).clamp(0.0, 1.0);
         a = ((t * t * (3.0 - 2.0 * t)) * 255.0).round();
       }
       alpha[i] = a;
-      if (a < 128) removedCount++;
       if (a == 0 && (i & 7) == 0) {
         final o = i * 3;
         bgR += rgbBytes[o];
@@ -435,9 +436,26 @@ abstract final class BackgroundRemoverEngine {
       }
     }
 
+    // Optional morphological erode (negative = shave halo) or dilate (positive = restore hair).
+    final trim = edgeTrim.clamp(-3, 3);
+    if (trim != 0) {
+      _morphEdgeTrim(alpha, width, height, trim);
+    }
+
+    // Joint bilateral guided filter snaps blurry 256x256 ML Kit edges directly
+    // onto real high-resolution RGB hair/clothing color boundaries.
+    if (refineHair) {
+      _refineEdgesWithJointBilateral(alpha, rgbBytes, width, height);
+    }
+
     final feather = featherRadius.clamp(0, 4);
     if (feather > 0) {
       _featherAlpha(alpha, width, height, feather);
+    }
+
+    var removedCount = 0;
+    for (var i = 0; i < n; i++) {
+      if (alpha[i] < 128) removedCount++;
     }
 
     final avgBg = bgCnt > 0
@@ -487,28 +505,15 @@ abstract final class BackgroundRemoverEngine {
     BgCutoutData data, {
     bool decontaminateEdges = true,
   }) {
-    final out = img.Image(width: data.width, height: data.height, numChannels: 4);
-    final sr = data.removedRgb[0];
-    final sg = data.removedRgb[1];
-    final sb = data.removedRgb[2];
-    final n = data.width * data.height;
-    for (var i = 0; i < n; i++) {
-      final a = data.alphaMask[i];
-      final o = i * 3;
-      var r = data.rgbBytes[o].toDouble();
-      var g = data.rgbBytes[o + 1].toDouble();
-      var b = data.rgbBytes[o + 2].toDouble();
-      if (decontaminateEdges && a > 0 && a < 235) {
-        final pull = ((235 - a) / 235.0) * 0.42;
-        r = ((r - sr * pull) / (1.0 - pull)).clamp(0.0, 255.0);
-        g = ((g - sg * pull) / (1.0 - pull)).clamp(0.0, 255.0);
-        b = ((b - sb * pull) / (1.0 - pull)).clamp(0.0, 255.0);
-      }
-      final x = i % data.width;
-      final y = i ~/ data.width;
-      out.setPixelRgba(x, y, r.round(), g.round(), b.round(), a);
-    }
-    return Uint8List.fromList(img.encodePng(out));
+    final fg = _buildDecontaminatedForeground(
+      data.width,
+      data.height,
+      data.rgbBytes,
+      data.alphaMask,
+      data.removedRgb,
+      decontaminateEdges: decontaminateEdges,
+    );
+    return Uint8List.fromList(img.encodePng(fg));
   }
 
   /// Applies a smooth circular Erase (`alpha -> 0`) or Restore (`alpha -> 255`)
@@ -913,6 +918,226 @@ abstract final class BackgroundRemoverEngine {
     }
   }
 
+  /// Separable morphological erode (`trim < 0`) or dilate (`trim > 0`) on alpha mask.
+  static void _morphEdgeTrim(Uint8List alpha, int w, int h, int trim) {
+    final n = w * h;
+    final radius = trim.abs().clamp(1, 3);
+    final erode = trim < 0;
+    final tmp = Uint8List(n);
+
+    for (var y = 0; y < h; y++) {
+      final row = y * w;
+      for (var x = 0; x < w; x++) {
+        var best = erode ? 255 : 0;
+        for (var k = -radius; k <= radius; k++) {
+          final sx = (x + k).clamp(0, w - 1);
+          final v = alpha[row + sx];
+          if (erode ? v < best : v > best) best = v;
+        }
+        tmp[row + x] = best;
+      }
+    }
+
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var best = erode ? 255 : 0;
+        for (var k = -radius; k <= radius; k++) {
+          final sy = (y + k).clamp(0, h - 1);
+          final v = tmp[sy * w + x];
+          if (erode ? v < best : v > best) best = v;
+        }
+        alpha[y * w + x] = best;
+      }
+    }
+  }
+
+  /// Joint bilateral edge refinement: snaps coarse segmentation transitions
+  /// strictly along high-resolution RGB color boundaries (hair strands, ears,
+  /// shoulders) while leaving solid interior & outer background untouched.
+  static void _refineEdgesWithJointBilateral(
+    Uint8List alpha,
+    Uint8List rgb,
+    int w,
+    int h,
+  ) {
+    final orig = Uint8List.fromList(alpha);
+    const radius = 3;
+    const invTwoColorVar = 1.0 / (2.0 * 24.0 * 24.0);
+    const invTwoSpaceVar = 1.0 / (2.0 * 2.2 * 2.2);
+
+    // Precompute spatial Gaussian weights for the 7x7 kernel.
+    final spatial = Float32List((radius * 2 + 1) * (radius * 2 + 1));
+    for (var dy = -radius; dy <= radius; dy++) {
+      for (var dx = -radius; dx <= radius; dx++) {
+        spatial[(dy + radius) * (radius * 2 + 1) + (dx + radius)] =
+            math.exp(-(dx * dx + dy * dy) * invTwoSpaceVar);
+      }
+    }
+
+    for (var y = 1; y < h - 1; y++) {
+      final row = y * w;
+      for (var x = 1; x < w - 1; x++) {
+        final idx = row + x;
+        final a0 = orig[idx];
+
+        // Fast skip: only refine transition pixels or immediate boundary ring.
+        var isEdge = a0 > 0 && a0 < 255;
+        if (!isEdge) {
+          final minN = math.min(
+            math.min(orig[idx - 1], orig[idx + 1]),
+            math.min(orig[idx - w], orig[idx + w]),
+          );
+          final maxN = math.max(
+            math.max(orig[idx - 1], orig[idx + 1]),
+            math.max(orig[idx - w], orig[idx + w]),
+          );
+          isEdge = (maxN - minN) > 64;
+        }
+        if (!isEdge) continue;
+
+        final co = idx * 3;
+        final cr = rgb[co];
+        final cg = rgb[co + 1];
+        final cb = rgb[co + 2];
+
+        var sumW = 0.0;
+        var sumA = 0.0;
+        var fgR = 0.0, fgG = 0.0, fgB = 0.0, fgCnt = 0;
+        var bgR = 0.0, bgG = 0.0, bgB = 0.0, bgCnt = 0;
+
+        for (var dy = -radius; dy <= radius; dy++) {
+          final ny = (y + dy).clamp(0, h - 1);
+          final nRow = ny * w;
+          final sRow = (dy + radius) * (radius * 2 + 1);
+          for (var dx = -radius; dx <= radius; dx++) {
+            final nx = (x + dx).clamp(0, w - 1);
+            final ni = nRow + nx;
+            final no = ni * 3;
+            final nr = rgb[no];
+            final ng = rgb[no + 1];
+            final nb = rgb[no + 2];
+            final na = orig[ni];
+
+            if (na >= 230) {
+              fgR += nr;
+              fgG += ng;
+              fgB += nb;
+              fgCnt++;
+            } else if (na <= 25) {
+              bgR += nr;
+              bgG += ng;
+              bgB += nb;
+              bgCnt++;
+            }
+
+            final d = _colorDist(cr, cg, cb, nr, ng, nb);
+            final wt = spatial[sRow + (dx + radius)] *
+                math.exp(-(d * d) * invTwoColorVar);
+            sumW += wt;
+            sumA += wt * na;
+          }
+        }
+
+        var refined = sumW > 0 ? (sumA / sumW) : a0.toDouble();
+
+        // Local foreground-vs-background color disambiguation removes
+        // trapped bright/wall halos around dark hair strands cleanly.
+        if (fgCnt > 0 && bgCnt > 0) {
+          final dFg = _colorDist(
+            cr,
+            cg,
+            cb,
+            (fgR / fgCnt).round(),
+            (fgG / fgCnt).round(),
+            (fgB / fgCnt).round(),
+          );
+          final dBg = _colorDist(
+            cr,
+            cg,
+            cb,
+            (bgR / bgCnt).round(),
+            (bgG / bgCnt).round(),
+            (bgB / bgCnt).round(),
+          );
+          if (dBg + 8.0 < dFg && refined < 215) {
+            // Color strongly matches local background wall/sky -> suppress halo.
+            refined *= (dBg / math.max(1.0, dFg)).clamp(0.0, 0.72);
+          } else if (dFg + 10.0 < dBg && refined > 55) {
+            // Color strongly matches local hair/subject -> crisp up strand.
+            refined = math.min(255.0, refined * 1.18 + 18.0);
+          }
+        }
+
+        alpha[idx] = refined.round().clamp(0, 255);
+      }
+    }
+  }
+
+  /// Builds an RGBA foreground cutout applying local foreground color
+  /// replacement on semi-transparent boundary pixels so dark hair has no white
+  /// or wall-colored fringe when placed on Red, Green, or dark scene backdrops.
+  static img.Image _buildDecontaminatedForeground(
+    int w,
+    int h,
+    Uint8List rgbBytes,
+    Uint8List alphaMask,
+    List<int> fallbackBgRgb, {
+    bool decontaminateEdges = true,
+  }) {
+    final fg = img.Image(width: w, height: h, numChannels: 4);
+    final sr = fallbackBgRgb[0];
+    final sg = fallbackBgRgb[1];
+    final sb = fallbackBgRgb[2];
+    final n = w * h;
+
+    for (var i = 0; i < n; i++) {
+      final a = alphaMask[i];
+      final o = i * 3;
+      var r = rgbBytes[o].toDouble();
+      var g = rgbBytes[o + 1].toDouble();
+      var b = rgbBytes[o + 2].toDouble();
+
+      if (decontaminateEdges && a > 0 && a < 238) {
+        final x = i % w;
+        final y = i ~/ w;
+        var fR = 0.0, fG = 0.0, fB = 0.0, fCnt = 0;
+        for (var dy = -3; dy <= 3; dy++) {
+          final ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          final nRow = ny * w;
+          for (var dx = -3; dx <= 3; dx++) {
+            final nx = x + dx;
+            if (nx < 0 || nx >= w) continue;
+            final ni = nRow + nx;
+            if (alphaMask[ni] >= 238) {
+              final no = ni * 3;
+              fR += rgbBytes[no];
+              fG += rgbBytes[no + 1];
+              fB += rgbBytes[no + 2];
+              fCnt++;
+            }
+          }
+        }
+
+        if (fCnt > 0) {
+          // Pull edge pixel color cleanly toward the real nearest hair/subject RGB.
+          final blend = ((238 - a) / 238.0).clamp(0.0, 0.88);
+          r = r * (1.0 - blend) + (fR / fCnt) * blend;
+          g = g * (1.0 - blend) + (fG / fCnt) * blend;
+          b = b * (1.0 - blend) + (fB / fCnt) * blend;
+        } else {
+          final pull = ((238 - a) / 238.0) * 0.45;
+          r = ((r - sr * pull) / (1.0 - pull)).clamp(0.0, 255.0);
+          g = ((g - sg * pull) / (1.0 - pull)).clamp(0.0, 255.0);
+          b = ((b - sb * pull) / (1.0 - pull)).clamp(0.0, 255.0);
+        }
+      }
+
+      fg.setPixelRgba(i % w, i ~/ w, r.round().clamp(0, 255), g.round().clamp(0, 255), b.round().clamp(0, 255), a);
+    }
+    return fg;
+  }
+
   static double _minPaletteDist(int r, int g, int b, List<int> palette) {
     var best = double.infinity;
     for (final c in palette) {
@@ -938,24 +1163,13 @@ abstract final class BackgroundRemoverEngine {
     final w = req.width;
     final h = req.height;
 
-    final fg = img.Image(width: w, height: h, numChannels: 4);
-    final sr = req.spillRgb[0];
-    final sg = req.spillRgb[1];
-    final sb = req.spillRgb[2];
-    for (var i = 0; i < w * h; i++) {
-      final a = req.alphaMask[i];
-      final o = i * 3;
-      var r = req.rgbBytes[o].toDouble();
-      var g = req.rgbBytes[o + 1].toDouble();
-      var b = req.rgbBytes[o + 2].toDouble();
-      if (a > 0 && a < 235) {
-        final pull = ((235 - a) / 235.0) * 0.42;
-        r = ((r - sr * pull) / (1.0 - pull)).clamp(0.0, 255.0);
-        g = ((g - sg * pull) / (1.0 - pull)).clamp(0.0, 255.0);
-        b = ((b - sb * pull) / (1.0 - pull)).clamp(0.0, 255.0);
-      }
-      fg.setPixelRgba(i % w, i ~/ w, r.round(), g.round(), b.round(), a);
-    }
+    final fg = _buildDecontaminatedForeground(
+      w,
+      h,
+      req.rgbBytes,
+      req.alphaMask,
+      req.spillRgb,
+    );
 
     if (req.kind == BgReplacementKind.transparent) {
       final png = Uint8List.fromList(img.encodePng(fg));

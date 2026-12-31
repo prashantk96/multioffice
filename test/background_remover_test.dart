@@ -294,6 +294,78 @@ void main() {
       // Higher sensitivity ("Person Fit") retains more of the soft edge (0.52).
       expect(soft.alphaMask[50 * 100 + 32], greaterThan(tight.alphaMask[50 * 100 + 32]));
       expect(soft.removedPercent, lessThan(tight.removedPercent));
+
+      // Verify edgeTrim erodes (-2) and dilates (+2) cleanly.
+      final eroded = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
+        width: 100,
+        height: 100,
+        rgbBytes: working.rgbBytes,
+        confidences: conf,
+        sensitivity: 45,
+        featherRadius: 0,
+        edgeTrim: -2,
+        refineHair: false,
+      );
+      final dilated = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
+        width: 100,
+        height: 100,
+        rgbBytes: working.rgbBytes,
+        confidences: conf,
+        sensitivity: 45,
+        featherRadius: 0,
+        edgeTrim: 2,
+        refineHair: false,
+      );
+      expect(eroded.removedPercent, greaterThan(dilated.removedPercent));
+    });
+
+    test('refineHair suppresses bright wall-colored halo pixels around dark hair', () async {
+      // Dark hair subject (35,30,28) on bright white wall (245,245,242).
+      final png = _makeSubjectOnBg(
+        width: 100,
+        height: 100,
+        bg: img.ColorRgb8(245, 245, 242),
+        fg: img.ColorRgb8(35, 30, 28),
+      );
+      final working = await BackgroundRemoverEngine.decodeWorkingRgb(png);
+
+      // Coarse ML Kit mask accidentally extends 3px into the white wall around the head.
+      final coarse = Float32List(100 * 100);
+      for (var y = 0; y < 100; y++) {
+        for (var x = 0; x < 100; x++) {
+          final i = y * 100 + x;
+          final inFg = x >= 33 && x <= 66 && y >= 25 && y <= 75;
+          final inHalo = x >= 30 && x <= 69 && y >= 22 && y <= 78;
+          coarse[i] = inFg ? 0.96 : (inHalo ? 0.62 : 0.04);
+        }
+      }
+
+      final unrefined = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
+        width: 100,
+        height: 100,
+        rgbBytes: working.rgbBytes,
+        confidences: coarse,
+        sensitivity: 45,
+        featherRadius: 0,
+        refineHair: false,
+      );
+      final refined = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
+        width: 100,
+        height: 100,
+        rgbBytes: working.rgbBytes,
+        confidences: coarse,
+        sensitivity: 45,
+        featherRadius: 0,
+        refineHair: true,
+      );
+
+      // Halo pixel on white wall (x=31, y=50) should be heavily suppressed after refinement,
+      // while real dark hair pixel (x=35, y=50) remains opaque.
+      expect(
+        refined.alphaMask[50 * 100 + 31],
+        lessThan(unrefined.alphaMask[50 * 100 + 31]),
+      );
+      expect(refined.alphaMask[50 * 100 + 35], greaterThan(220));
     });
   });
 }

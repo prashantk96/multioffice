@@ -48,8 +48,10 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
 
   // Removal settings
   BgRemovalMode _removalMode = BgRemovalMode.aiPerson;
-  double _tolerance = 48;
+  double _tolerance = 38;
   int _feather = 1;
+  int _edgeTrim = 0; // -3 (shave halo) .. +3 (restore hair)
+  bool _refineHair = true;
   bool _removeInteriorGaps = true;
   bool _connectedOnly = false;
   int? _pickedColorHex;
@@ -241,6 +243,8 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
       confidences: mask,
       sensitivity: _tolerance,
       featherRadius: _feather,
+      edgeTrim: _edgeTrim,
+      refineHair: _refineHair,
     );
     final preview = BackgroundRemoverEngine.encodeCutoutPreviewPng(result);
     setState(() {
@@ -933,7 +937,7 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
             children: [
               // Active tab content
               SizedBox(
-                height: 158,
+                height: _bottomTab == 1 ? 196 : 158,
                 child: switch (_bottomTab) {
                   0 => _buildBackgroundTab(scheme),
                   1 => _buildCutoutTab(scheme),
@@ -1237,6 +1241,43 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
             ),
           ],
         ),
+        if (_removalMode == BgRemovalMode.aiPerson)
+          Row(
+            children: [
+              FilterChip(
+                avatar: const Icon(Icons.auto_awesome_rounded, size: 14),
+                label: const Text('Hair Refine', style: TextStyle(fontSize: 10.5)),
+                selected: _refineHair,
+                visualDensity: VisualDensity.compact,
+                onSelected: (v) {
+                  setState(() => _refineHair = v);
+                  if (_aiConfidenceMask != null) _rebuildFromCachedAiMask();
+                },
+              ),
+              const SizedBox(width: 8),
+              const Text('Trim', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+              Expanded(
+                child: Slider(
+                  value: _edgeTrim.toDouble(),
+                  min: -3,
+                  max: 3,
+                  divisions: 6,
+                  onChanged: (v) {
+                    setState(() => _edgeTrim = v.round());
+                    if (_aiConfidenceMask != null) _rebuildFromCachedAiMask();
+                  },
+                ),
+              ),
+              SizedBox(
+                width: 24,
+                child: Text(
+                  _edgeTrim > 0 ? '+$_edgeTrim' : '$_edgeTrim',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
         Row(
           children: [
             ChoiceChip(
