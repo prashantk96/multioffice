@@ -11,6 +11,7 @@ import '../../../core/services/ad_service.dart';
 import '../../../core/services/share_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 /// Complete PDF Utility Toolbox: Merge, Split, Compress, Image-to-PDF,
 /// and Watermark / Page Numbers / Rotate.
@@ -423,10 +424,8 @@ class _PdfToolsViewState extends State<PdfToolsView>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                MarqueeText(
                   out.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 Text(_statusMessage!, style: const TextStyle(fontSize: 12)),
@@ -782,10 +781,8 @@ class _PdfToolsViewState extends State<PdfToolsView>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        MarqueeText(
                           selected.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         Text(

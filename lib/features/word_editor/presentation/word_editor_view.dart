@@ -13,6 +13,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 /// Enhanced Word Document Editor supporting multiple fonts, 7 color
 /// highlighters, text colors, paragraph alignment, line spacing, tables,
@@ -903,9 +904,8 @@ class _WordEditorViewState extends State<WordEditorView> {
                         const SizedBox(width: 5),
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 118),
-                          child: Text(
+                          child: MarqueeText(
                             _doc.fontFamily,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontFamily: fontInfo.flutterFamily,
                               fontSize: 13,

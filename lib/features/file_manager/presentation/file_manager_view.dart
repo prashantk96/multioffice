@@ -5,10 +5,12 @@ import '../../../core/services/share_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/empty_state_view.dart';
 import '../../../core/widgets/file_type_badge.dart';
+import '../../../core/widgets/marquee_text.dart';
 import '../controllers/file_manager_controller.dart';
 
 /// Full offline File Manager supporting folders, search, sort, filters,
-/// duplicates, large files, Recycle Bin, multi-select, batch rename & metadata.
+/// Saved & Exported library, Recently Worked strip, duplicates, large files,
+/// Recycle Bin, multi-select, batch rename & metadata.
 class FileManagerView extends StatelessWidget {
   const FileManagerView({super.key});
 
@@ -36,7 +38,7 @@ class FileManagerView extends StatelessWidget {
                       onPressed: ctrl.navigateUp,
                     )
                   : null),
-          title: Text(
+          title: MarqueeText(
             selecting
                 ? '${ctrl.selectedIds.length} selected'
                 : (ctrl.filterView.value == FileFilterView.all
@@ -149,6 +151,8 @@ class FileManagerView extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: FileFilterView.values.map((view) {
                   final count = switch (view) {
+                    FileFilterView.recent => ctrl.recentWorkedFiles.length,
+                    FileFilterView.exported => ctrl.savedAndExportedFiles.length,
                     FileFilterView.trash => ctrl.trashedFiles.length,
                     FileFilterView.duplicates => ctrl.duplicateIds.length,
                     FileFilterView.favorites =>
@@ -190,10 +194,8 @@ class FileManagerView extends StatelessWidget {
                     ),
                     const Icon(Icons.chevron_right_rounded, size: 18),
                     Expanded(
-                      child: Text(
+                      child: MarqueeText(
                         ctrl.currentFolder.value.replaceAll('/', ' / '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.primary,
                           fontWeight: FontWeight.w700,
@@ -217,7 +219,9 @@ class FileManagerView extends StatelessWidget {
                       title: 'no_files'.tr,
                       subtitle: ctrl.filterView.value == FileFilterView.trash
                           ? 'Deleted files appear here for safe recovery.'
-                          : 'Import documents or generate files using any Office360 tool.',
+                          : ctrl.filterView.value == FileFilterView.exported
+                              ? 'Files you save or export from any Office360 tool will appear here.'
+                              : 'Import documents or generate files using any Office360 tool.',
                       actionLabel: ctrl.filterView.value == FileFilterView.all
                           ? 'import_file'.tr
                           : null,
@@ -230,6 +234,111 @@ class FileManagerView extends StatelessWidget {
                       child: ListView(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                         children: [
+                          if (showFolders &&
+                              ctrl.currentFolder.value.isEmpty &&
+                              ctrl.recentWorkedFiles.isNotEmpty) ...[
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'Recently Worked',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: () {
+                                    ctrl.filterView.value =
+                                        FileFilterView.exported;
+                                  },
+                                  child: Text(
+                                    'Saved & Exported (${ctrl.savedAndExportedFiles.length})',
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            SizedBox(
+                              height: 92,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount:
+                                    ctrl.recentWorkedFiles.take(10).length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (_, i) {
+                                  final rf = ctrl.recentWorkedFiles[i];
+                                  final folderTag = rf.folder.isEmpty
+                                      ? 'Workspace'
+                                      : rf.folder.split('/').last;
+                                  return SizedBox(
+                                    width: 190,
+                                    child: Card(
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(14),
+                                        onTap: () => ctrl.openFile(rf),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(10),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  FileTypeBadge(
+                                                    extension: rf.extension,
+                                                    size: 26,
+                                                    iconSize: 14,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Expanded(
+                                                    child: MarqueeText(
+                                                      folderTag,
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: Theme.of(context)
+                                                            .colorScheme
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const Spacer(),
+                                              MarqueeText(
+                                                rf.name,
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              Text(
+                                                '${Formatters.fileSize(rf.sizeBytes)} • ${Formatters.relativeDate(rf.lastOpenedAt ?? rf.updatedAt)}',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
                           if (showFolders && ctrl.subfolders.isNotEmpty) ...[
                             ...ctrl.subfolders.map((folderName) {
                               final full = ctrl.currentFolder.value.isEmpty
@@ -262,7 +371,7 @@ class FileManagerView extends StatelessWidget {
                                             .primary,
                                       ),
                                     ),
-                                    title: Text(
+                                    title: MarqueeText(
                                       folderName,
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w700,
@@ -318,6 +427,11 @@ class FileManagerView extends StatelessWidget {
   ) {
     final selected = ctrl.selectedIds.contains(file.id);
     final isDup = ctrl.duplicateIds.contains(file.id);
+    final showFolderOrigin = ctrl.filterView.value != FileFilterView.all ||
+        ctrl.searchQuery.value.trim().isNotEmpty;
+    final folderPart = showFolderOrigin && file.folder.isNotEmpty
+        ? '${file.folder.split('/').last} • '
+        : '';
     return Card(
       color: selected
           ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.45)
@@ -333,10 +447,8 @@ class FileManagerView extends StatelessWidget {
         title: Row(
           children: [
             Expanded(
-              child: Text(
+              child: MarqueeText(
                 file.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
@@ -356,12 +468,10 @@ class FileManagerView extends StatelessWidget {
               ),
           ],
         ),
-        subtitle: Text(
-          '${Formatters.fileSize(file.sizeBytes)} • ${Formatters.relativeDate(file.updatedAt)}'
+        subtitle: MarqueeText(
+          '$folderPart${Formatters.fileSize(file.sizeBytes)} • ${Formatters.relativeDate(file.lastOpenedAt ?? file.updatedAt)}'
           '${isDup && !file.isTrashed ? ' • Duplicate' : ''}'
           '${file.tags.isNotEmpty ? ' • ${file.tags.join(', ')}' : ''}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 12),
         ),
         trailing: file.isTrashed
@@ -380,7 +490,21 @@ class FileManagerView extends StatelessWidget {
                   ),
                 ],
               )
-            : _fileMenu(context, ctrl, file),
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Share',
+                    icon: const Icon(Icons.share_rounded, size: 19),
+                    onPressed: () => ShareService.shareFile(
+                      file.path,
+                      text: file.name,
+                      context: context,
+                    ),
+                  ),
+                  _fileMenu(context, ctrl, file),
+                ],
+              ),
         onTap: () {
           if (ctrl.selectedIds.isNotEmpty) {
             ctrl.toggleSelection(file.id);
@@ -399,6 +523,8 @@ class FileManagerView extends StatelessWidget {
     FileItem file,
   ) {
     final selected = ctrl.selectedIds.contains(file.id);
+    final showFolderOrigin = ctrl.filterView.value != FileFilterView.all ||
+        ctrl.searchQuery.value.trim().isNotEmpty;
     return Card(
       color: selected
           ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.45)
@@ -426,18 +552,16 @@ class FileManagerView extends StatelessWidget {
                 ],
               ),
               const Spacer(),
-              Text(
+              MarqueeText(
                 file.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                Formatters.fileSize(file.sizeBytes),
+              MarqueeText(
+                '${showFolderOrigin && file.folder.isNotEmpty ? '${file.folder.split('/').last} • ' : ''}${Formatters.fileSize(file.sizeBytes)}',
                 style: TextStyle(
                   fontSize: 11.5,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,

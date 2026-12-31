@@ -11,6 +11,7 @@ import '../../../core/services/share_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 /// Image Resizer & Target-KB Compressor (supports batch processing and
 /// exact custom dimension / KB requirements for forms & exams).
@@ -285,12 +286,10 @@ class _ImageToolsViewState extends State<ImageToolsView>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        MarqueeText(
                           _inputs.length == 1
                               ? _inputs.first.name
                               : '${_inputs.length} images selected (Batch)',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         Text(
@@ -521,10 +520,8 @@ class _ImageToolsViewState extends State<ImageToolsView>
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
+                  child: MarqueeText(
                     saved.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),

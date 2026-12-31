@@ -1,3 +1,4 @@
+import 'marquee_text.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../app/routes/app_routes.dart';
@@ -255,10 +256,8 @@ class _SuiteHeroCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Text(
+                MarqueeText(
                   data.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 16,
@@ -267,10 +266,8 @@ class _SuiteHeroCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
+                MarqueeText(
                   data.subtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.92),
                     fontSize: 10.5,

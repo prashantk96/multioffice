@@ -6,10 +6,12 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/tool_catalog.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/models/tool_item.dart';
+import '../../../core/services/share_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/create_action_sheet.dart';
 import '../../../core/widgets/file_type_badge.dart';
 import '../../../core/widgets/inline_ad_banner.dart';
+import '../../../core/widgets/marquee_text.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/suite_highlight_strip.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
@@ -39,7 +41,8 @@ class DashboardView extends StatelessWidget {
               .whereType<ToolItem>()
               .toList();
           final pinned = files.pinnedFiles;
-          final recentOpened = files.recentOpenedFiles;
+          final recentWorked = files.recentWorkedFiles;
+          final savedExported = files.savedAndExportedFiles;
           final recentCreated = files.recentCreatedFiles;
           final usedBytes = files.totalUsedBytes;
           final storageRatio = (usedBytes / AppConstants.storageSoftQuotaBytes)
@@ -287,27 +290,60 @@ class DashboardView extends StatelessWidget {
                   const SizedBox(height: 20),
                 ],
 
-                // Continue Editing / Recent Opened
+                // Recently Worked / Continue Editing
                 if (!hidden.contains('continue_editing') &&
-                    recentOpened.isNotEmpty) ...[
+                    recentWorked.isNotEmpty) ...[
                   SectionHeader(
-                    title: 'continue_editing'.tr,
-                    actionLabel: 'nav_files'.tr,
-                    onAction: () => onNavigateToTab(1),
+                    title: 'Recently Worked',
+                    actionLabel: 'view_all'.tr,
+                    onAction: () {
+                      files.filterView.value = FileFilterView.recent;
+                      onNavigateToTab(1);
+                    },
                   ),
                   SizedBox(
-                    height: 112,
+                    height: 120,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
-                      itemCount: recentOpened.take(8).length,
+                      itemCount: recentWorked.take(10).length,
                       separatorBuilder: (_, _) => const SizedBox(width: 12),
                       itemBuilder: (_, i) => _ContinueCard(
-                        file: recentOpened[i],
-                        onTap: () => files.openFile(recentOpened[i]),
+                        file: recentWorked[i],
+                        onTap: () => files.openFile(recentWorked[i]),
                       ),
                     ),
                   ),
                   const SizedBox(height: 20),
+                ],
+
+                // Saved & Exported files across all tools
+                if (!hidden.contains('recent_docs') &&
+                    savedExported.isNotEmpty) ...[
+                  SectionHeader(
+                    title: 'Saved & Exported (${savedExported.length})',
+                    actionLabel: 'view_all'.tr,
+                    onAction: () {
+                      files.filterView.value = FileFilterView.exported;
+                      onNavigateToTab(1);
+                    },
+                  ),
+                  ...savedExported.take(5).map(
+                        (f) => Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _FileTileCard(
+                            file: f,
+                            showFolder: true,
+                            onTap: () => files.openFile(f),
+                            onPin: () => files.togglePin(f),
+                            onShare: () => ShareService.shareFile(
+                              f.path,
+                              text: f.name,
+                              context: context,
+                            ),
+                          ),
+                        ),
+                      ),
+                  const SizedBox(height: 16),
                 ],
 
                 // Pinned Documents
@@ -325,6 +361,7 @@ class DashboardView extends StatelessWidget {
                           padding: const EdgeInsets.only(bottom: 8),
                           child: _FileTileCard(
                             file: f,
+                            showFolder: true,
                             onTap: () => files.openFile(f),
                             onPin: () => files.togglePin(f),
                           ),
@@ -333,9 +370,10 @@ class DashboardView extends StatelessWidget {
                   const SizedBox(height: 16),
                 ],
 
-                // Recently Created / Opened List
+                // Recently Created / Imported List (only if distinct extra items)
                 if (!hidden.contains('recent_docs') &&
-                    recentCreated.isNotEmpty) ...[
+                    recentCreated.isNotEmpty &&
+                    savedExported.isEmpty) ...[
                   SectionHeader(
                     title: 'recent_created'.tr,
                     actionLabel: 'nav_files'.tr,
@@ -349,6 +387,7 @@ class DashboardView extends StatelessWidget {
                           padding: const EdgeInsets.only(bottom: 8),
                           child: _FileTileCard(
                             file: f,
+                            showFolder: true,
                             onTap: () => files.openFile(f),
                             onPin: () => files.togglePin(f),
                           ),
@@ -606,10 +645,8 @@ class _ToolCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    MarqueeText(
                       tool.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 13.5,
@@ -617,10 +654,8 @@ class _ToolCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
+                    MarqueeText(
                       tool.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11,
                         height: 1.15,
@@ -648,14 +683,17 @@ class _ContinueCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final folderLabel =
+        file.folder.isEmpty ? 'Workspace' : file.folder.split('/').last;
     return SizedBox(
-      width: 220,
+      width: 224,
       child: Card(
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(13),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -663,24 +701,43 @@ class _ContinueCard extends StatelessWidget {
                   children: [
                     FileTypeBadge(
                       extension: file.extension,
-                      size: 34,
-                      iconSize: 18,
+                      size: 32,
+                      iconSize: 17,
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: MarqueeText(
+                          folderLabel,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
                     Text(
                       Formatters.fileSize(file.sizeBytes),
                       style: TextStyle(
-                        fontSize: 11,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontSize: 10.5,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
                 const Spacer(),
-                Text(
+                MarqueeText(
                   file.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 13.5,
@@ -689,8 +746,8 @@ class _ContinueCard extends StatelessWidget {
                 Text(
                   Formatters.relativeDate(file.lastOpenedAt ?? file.updatedAt),
                   style: TextStyle(
-                    fontSize: 11.5,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -706,37 +763,56 @@ class _FileTileCard extends StatelessWidget {
   final FileItem file;
   final VoidCallback onTap;
   final VoidCallback onPin;
+  final VoidCallback? onShare;
+  final bool showFolder;
 
   const _FileTileCard({
     required this.file,
     required this.onTap,
     required this.onPin,
+    this.onShare,
+    this.showFolder = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final folderPart = showFolder && file.folder.isNotEmpty
+        ? '${file.folder.split('/').last} • '
+        : '';
     return Card(
       child: ListTile(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         leading: FileTypeBadge(extension: file.extension),
-        title: Text(
+        title: MarqueeText(
           file.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        subtitle: Text(
-          '${Formatters.fileSize(file.sizeBytes)} • ${Formatters.relativeDate(file.updatedAt)}',
+        subtitle: MarqueeText(
+          '$folderPart${Formatters.fileSize(file.sizeBytes)} • ${Formatters.relativeDate(file.lastOpenedAt ?? file.updatedAt)}',
           style: const TextStyle(fontSize: 12),
         ),
-        trailing: IconButton(
-          tooltip: file.isPinned ? 'Unpin' : 'Pin',
-          icon: Icon(
-            file.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-            size: 20,
-            color: file.isPinned ? Theme.of(context).colorScheme.primary : null,
-          ),
-          onPressed: onPin,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (onShare != null)
+              IconButton(
+                tooltip: 'Share',
+                icon: const Icon(Icons.share_rounded, size: 19),
+                onPressed: onShare,
+              ),
+            IconButton(
+              tooltip: file.isPinned ? 'Unpin' : 'Pin',
+              icon: Icon(
+                file.isPinned
+                    ? Icons.push_pin_rounded
+                    : Icons.push_pin_outlined,
+                size: 19,
+                color:
+                    file.isPinned ? Theme.of(context).colorScheme.primary : null,
+              ),
+              onPressed: onPin,
+            ),
+          ],
         ),
         onTap: onTap,
       ),

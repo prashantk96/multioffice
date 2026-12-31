@@ -14,6 +14,7 @@ import '../../../core/services/share_service.dart';
 import '../../../core/storage/local_db_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 enum QrType {
   url('Website'),
@@ -501,10 +502,8 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
                       : Icons.qr_code_2_rounded,
                 ),
               ),
-              title: Text(
+              title: MarqueeText(
                 item.label.isEmpty ? item.payload : item.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               subtitle: Text(

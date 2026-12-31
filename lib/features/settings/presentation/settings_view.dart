@@ -9,6 +9,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/section_header.dart';
 import '../controllers/settings_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 /// Settings screen for theme, accent color, EN/HI/MR language, dashboard
 /// sections, cache management, privacy controls, and app info.
@@ -133,11 +134,8 @@ class SettingsView extends StatelessWidget {
                               const Icon(Icons.brightness_6_rounded),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: Text(
+                                child: MarqueeText(
                                   'settings_theme'.tr,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                     fontSize: 15,
@@ -158,11 +156,8 @@ class SettingsView extends StatelessWidget {
                                 const Icon(Icons.brightness_6_rounded),
                                 const SizedBox(width: 12),
                                 Expanded(
-                                  child: Text(
+                                  child: MarqueeText(
                                     'settings_theme'.tr,
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w600,
                                       fontSize: 15,

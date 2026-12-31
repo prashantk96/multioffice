@@ -19,6 +19,8 @@ enum FileSortField {
 
 enum FileFilterView {
   all('All Files'),
+  recent('Recent'),
+  exported('Saved & Exported'),
   favorites('Favorites'),
   pinned('Pinned'),
   duplicates('Duplicates'),
@@ -31,7 +33,7 @@ enum FileFilterView {
 
 /// Controller for Office360's offline File Manager, powering folder browsing,
 /// import, rename, batch rename, copy/move, Recycle Bin, duplicate detection,
-/// storage breakdown, and dashboard recents.
+/// storage breakdown, saved/exported library, and dashboard recents.
 class FileManagerController extends GetxController {
   final LocalDbService _db;
   final FileStorageService _storage;
@@ -48,6 +50,27 @@ class FileManagerController extends GetxController {
   final RxSet<String> selectedIds = <String>{}.obs;
   final RxBool isGridView = false.obs;
   final RxBool isBusy = false.obs;
+
+  static const Set<String> _savedExportTags = {
+    'saved',
+    'exported',
+    'generated',
+    'background-removed',
+    'edited',
+    'scanned',
+    'signed',
+    'merged',
+    'split',
+    'compressed',
+    'watermarked',
+    'converted',
+    'word',
+    'spreadsheet',
+    'note',
+    'qr',
+    'barcode',
+    'archive',
+  };
 
   @override
   void onInit() {
@@ -91,11 +114,33 @@ class FileManagerController extends GetxController {
   List<FileItem> get pinnedFiles =>
       activeFiles.where((f) => f.isPinned).toList(growable: false);
 
-  List<FileItem> get recentOpenedFiles {
-    final list = activeFiles.where((f) => f.lastOpenedAt != null).toList();
-    list.sort((a, b) => b.lastOpenedAt!.compareTo(a.lastOpenedAt!));
+  static DateTime _lastActivityOf(FileItem f) {
+    var best = f.updatedAt;
+    if (f.createdAt.isAfter(best)) best = f.createdAt;
+    final opened = f.lastOpenedAt;
+    if (opened != null && opened.isAfter(best)) best = opened;
+    return best;
+  }
+
+  /// All files recently opened, edited, saved, or exported — newest activity first.
+  List<FileItem> get recentWorkedFiles {
+    final list = activeFiles.toList();
+    list.sort((a, b) => _lastActivityOf(b).compareTo(_lastActivityOf(a)));
     return list;
   }
+
+  /// Files saved or exported by Office360 tools (excludes sample welcome guide).
+  List<FileItem> get savedAndExportedFiles {
+    final list = activeFiles.where((f) {
+      if (f.tags.contains('sample')) return false;
+      if (f.tags.any(_savedExportTags.contains)) return true;
+      return f.folder.isNotEmpty;
+    }).toList();
+    list.sort((a, b) => _lastActivityOf(b).compareTo(_lastActivityOf(a)));
+    return list;
+  }
+
+  List<FileItem> get recentOpenedFiles => recentWorkedFiles;
 
   List<FileItem> get recentCreatedFiles {
     final list = activeFiles.toList();
@@ -148,6 +193,10 @@ class FileManagerController extends GetxController {
     switch (filterView.value) {
       case FileFilterView.trash:
         items = trashedFiles;
+      case FileFilterView.recent:
+        items = recentWorkedFiles;
+      case FileFilterView.exported:
+        items = savedAndExportedFiles;
       case FileFilterView.favorites:
         items = activeFiles.where((f) => f.isFavorite);
       case FileFilterView.pinned:
@@ -184,7 +233,7 @@ class FileManagerController extends GetxController {
         case FileSortField.type:
           cmp = a.extension.compareTo(b.extension);
         case FileSortField.date:
-          cmp = a.updatedAt.compareTo(b.updatedAt);
+          cmp = _lastActivityOf(a).compareTo(_lastActivityOf(b));
       }
       return sortAscending.value ? cmp : -cmp;
     });
@@ -262,14 +311,17 @@ class FileManagerController extends GetxController {
     String folder = 'Exports',
     List<String> tags = const [],
   }) async {
-    final item = await _storage.saveBytes(
+    final mergedTags = <String>{...tags, 'saved'}.toList(growable: false);
+    final saved = await _storage.saveBytes(
       bytes: bytes,
       filename: filename,
       folder: folder,
-      tags: tags,
+      tags: mergedTags,
     );
+    final stamped = saved.copyWith(lastOpenedAt: DateTime.now());
+    await _db.upsertFile(stamped);
     await refreshFiles();
-    return item;
+    return stamped;
   }
 
   Future<Uint8List> readFileBytes(FileItem item) => _storage.readBytes(item);

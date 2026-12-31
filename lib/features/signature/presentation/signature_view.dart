@@ -13,6 +13,7 @@ import '../../../core/services/ad_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 /// Digital Signature & E-Sign Studio: draw/type/import signatures with
 /// background removal, save reusable transparent PNGs, and generate signed
@@ -605,7 +606,10 @@ class _SavedSigChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Chip(
       avatar: const Icon(Icons.draw_rounded, size: 16),
-      label: Text(file.name, overflow: TextOverflow.ellipsis),
+      label: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 160),
+        child: MarqueeText(file.name),
+      ),
     );
   }
 }

@@ -15,6 +15,7 @@ import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 import 'pdf_editor_dialogs.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 enum _EditorTool {
   select,
@@ -673,9 +674,8 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
+        title: MarqueeText(
           _pages.isEmpty ? 'PDF Editor Studio' : _fileName,
-          overflow: TextOverflow.ellipsis,
         ),
         actions: [
           LabeledToolButton(
@@ -1109,10 +1109,8 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                         : null,
                   ),
                   Flexible(
-                    child: Text(
+                    child: MarqueeText(
                       'Page ${_currentPageIdx + 1}/${_pages.length}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 12.5,

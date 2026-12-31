@@ -1,3 +1,4 @@
+import 'marquee_text.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../app/routes/app_routes.dart';
@@ -203,7 +204,7 @@ class CreateActionSheet extends StatelessWidget {
                                 ],
                               ),
                               const SizedBox(height: 8),
-                              Text(
+                              MarqueeText(
                                 coreActions[i].title,
                                 style: const TextStyle(
                                   color: Colors.white,
@@ -211,10 +212,8 @@ class CreateActionSheet extends StatelessWidget {
                                   fontSize: 15,
                                 ),
                               ),
-                              Text(
+                              MarqueeText(
                                 coreActions[i].subtitle,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: Colors.white.withValues(alpha: 0.90),
                                   fontSize: 10.5,
@@ -279,10 +278,8 @@ class CreateActionSheet extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
+                              MarqueeText(
                                 item.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 13,
@@ -290,10 +287,8 @@ class CreateActionSheet extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 2),
-                              Text(
+                              MarqueeText(
                                 item.subtitle,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 11,
                                   height: 1.15,

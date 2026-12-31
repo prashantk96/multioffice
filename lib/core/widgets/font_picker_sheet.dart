@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'marquee_text.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../constants/office_fonts.dart';
@@ -382,9 +383,8 @@ class _FontPickerSheetState extends State<FontPickerSheet> {
                                       Row(
                                         children: [
                                           Flexible(
-                                            child: Text(
+                                            child: MarqueeText(
                                               spec.label,
-                                              overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 fontSize: 12.5,
                                                 fontWeight: FontWeight.w700,
@@ -424,10 +424,8 @@ class _FontPickerSheetState extends State<FontPickerSheet> {
                                         ],
                                       ),
                                       const SizedBox(height: 4),
-                                      Text(
+                                      MarqueeText(
                                         spec.sampleText,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontFamily: spec.flutterFamily,
                                           fontSize: 20,

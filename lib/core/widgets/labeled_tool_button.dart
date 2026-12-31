@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'marquee_text.dart';
 
 /// Compact vertical Icon + visible label button for editor toolbars and AppBars
 /// so mobile users can immediately understand every tool without tooltips.
@@ -55,10 +56,9 @@ class LabeledToolButton extends StatelessWidget {
               children: [
                 Icon(icon, size: iconSize, color: fg),
                 const SizedBox(height: 1.5),
-                Text(
+                MarqueeText(
                   label,
-                  maxLines: 1,
-                  softWrap: false,
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 9.5,
                     height: 1.05,

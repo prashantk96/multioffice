@@ -6,6 +6,7 @@ import '../../../core/widgets/inline_ad_banner.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/suite_highlight_strip.dart';
 import '../../settings/controllers/settings_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 /// Full categorized catalog of all executable Office360 tools with search
 /// and favorite pinning.
@@ -190,10 +191,8 @@ class _ToolsHubViewState extends State<ToolsHubView> {
                                           ),
                                         ),
                                       ],
-                                      Text(
+                                      MarqueeText(
                                         tool.title,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 14,
@@ -201,10 +200,8 @@ class _ToolsHubViewState extends State<ToolsHubView> {
                                         ),
                                       ),
                                       const SizedBox(height: 3),
-                                      Text(
+                                      MarqueeText(
                                         tool.subtitle,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 11.5,
                                           height: 1.18,

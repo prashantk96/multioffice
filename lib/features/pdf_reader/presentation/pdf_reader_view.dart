@@ -14,6 +14,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/empty_state_view.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 /// High-performance PDF Reader with lazy page rasterization & caching,
 /// pinch-to-zoom, vertical/horizontal modes, dark reading mode, bookmarks,
@@ -240,10 +241,8 @@ class _PdfReaderViewState extends State<PdfReaderView> {
       appBar: _fullscreen
           ? null
           : AppBar(
-              title: Text(
+              title: MarqueeText(
                 _file?.name ?? 'PDF Reader',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
               actions: [
                 LabeledToolButton(

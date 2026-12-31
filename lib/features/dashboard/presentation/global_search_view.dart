@@ -6,6 +6,7 @@ import '../../../core/widgets/empty_state_view.dart';
 import '../../../core/widgets/file_type_badge.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 /// Unified global search across local files and all Office360 tools.
 class GlobalSearchView extends StatefulWidget {
@@ -114,10 +115,8 @@ class _GlobalSearchViewState extends State<GlobalSearchView> {
                       child: Card(
                         child: ListTile(
                           leading: FileTypeBadge(extension: f.extension),
-                          title: Text(
+                          title: MarqueeText(
                             f.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(

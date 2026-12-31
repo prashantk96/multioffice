@@ -12,6 +12,7 @@ import '../../../core/services/person_segmentation_service.dart';
 import '../../../core/services/share_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
+import '../../../core/widgets/marquee_text.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 enum _CanvasInteraction { move, pickColor, erase, restore }
@@ -570,11 +571,7 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Background Remover',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: const MarqueeText('Background Remover'),
         actions: [
           LabeledToolButton(
             icon: Icons.add_photo_alternate_rounded,
@@ -1125,10 +1122,8 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
                     const SizedBox(height: 3),
                     SizedBox(
                       width: 72,
-                      child: Text(
+                      child: MarqueeText(
                         preset.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 10.5,

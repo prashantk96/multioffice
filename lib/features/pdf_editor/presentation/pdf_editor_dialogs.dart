@@ -5,6 +5,7 @@ import '../../../core/constants/office_fonts.dart';
 import '../../../core/processing/pdf_editor_engine.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 /// Modal dialogs & sheets powering Office360 PDF Editor Studio.
 abstract final class PdfEditorDialogs {
@@ -729,9 +730,8 @@ abstract final class PdfEditorDialogs {
                                     ),
                                     const SizedBox(width: 6),
                                     Expanded(
-                                      child: Text(
+                                      child: MarqueeText(
                                         'Page ${idx + 1}${pg.isNewPage ? ' (${pg.template.label})' : ''}',
-                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 12,
@@ -948,10 +948,8 @@ class _TextEditorDialogState extends State<_TextEditorDialog> {
                   }
                 },
                 icon: const Icon(Icons.font_download_outlined, size: 17),
-                label: Text(
+                label: MarqueeText(
                   _fontFamily,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: OfficeFonts.byLabel(_fontFamily).flutterFamily,
                   ),

@@ -10,6 +10,7 @@ import '../../../core/storage/local_db_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/empty_state_view.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 /// Offline Notes & Notepad with color labels, pin-to-top, search, autosave,
 /// and TXT/PDF export.
@@ -279,10 +280,8 @@ class _NotesViewState extends State<NotesView> {
                             title: Row(
                               children: [
                                 Expanded(
-                                  child: Text(
+                                  child: MarqueeText(
                                     note.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                     ),

@@ -12,6 +12,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
+import '../../../core/widgets/marquee_text.dart';
 
 class _ClipboardRange {
   final int originRow;
@@ -1386,7 +1387,7 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_workbook.title, overflow: TextOverflow.ellipsis),
+        title: MarqueeText(_workbook.title),
         actions: [
           LabeledToolButton(
             icon: Icons.undo_rounded,
@@ -1644,9 +1645,8 @@ class _SpreadsheetEditorViewState extends State<SpreadsheetEditorView> {
                           children: [
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 108),
-                              child: Text(
+                              child: MarqueeText(
                                 selStyle.fontFamily,
-                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontFamily: selStyle.flutterFontFamily,
                                   fontSize: 12.5,

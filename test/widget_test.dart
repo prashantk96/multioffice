@@ -72,12 +72,16 @@ void main() {
 
     // Switch to Files tab
     await tester.tap(find.text('Files'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Import File'), findsWidgets);
+    expect(find.textContaining('Recent'), findsWidgets);
+    expect(find.textContaining('Saved & Exported'), findsWidgets);
 
     // Switch to Settings tab
     await tester.tap(find.text('Settings'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('Theme Mode'), findsOneWidget);
     expect(find.text('Light'), findsWidgets);
