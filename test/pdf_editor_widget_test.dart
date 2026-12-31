@@ -98,7 +98,7 @@ void main() {
 
       expect(find.text('Signed Contract'), findsOneWidget);
       expect(find.text('Inter'), findsOneWidget);
-      await tester.drag(find.text('Inter'), const Offset(-320, 0));
+      await tester.drag(find.text('Inter'), const Offset(-520, 0));
       await tester.pumpAndSettle();
       expect(find.text('Copy'), findsOneWidget);
       expect(find.text('Delete'), findsOneWidget);
@@ -115,6 +115,73 @@ void main() {
       expect(find.text('42%'), findsOneWidget);
 
       // Verify no layout exceptions occurred.
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'tapping document shows Change Text option and opens inline edit box with cursor on page',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.padding = const FakeViewPadding(bottom: 24, top: 24);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPadding();
+      });
+
+      await tester.pumpWidget(
+        const GetMaterialApp(
+          home: PdfAnnotatorView(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('New Blank PDF'));
+      await tester.pumpAndSettle();
+
+      // Tap directly on the center of the PDF page canvas.
+      final viewer = find.byType(InteractiveViewer);
+      expect(viewer, findsOneWidget);
+      final center = tester.getCenter(viewer);
+      await tester.tapAt(center);
+      await tester.pumpAndSettle();
+
+      // Floating option pill appears directly on the document.
+      expect(find.text('Change Text'), findsOneWidget);
+      expect(find.text('Add Text'), findsWidgets); // toolbar + floating menu
+
+      // Select Change Text -> inline TextField with active cursor appears ON the page (no dialog).
+      await tester.tap(find.text('Change Text'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      final inlineField = find.byType(TextField);
+      expect(inlineField, findsOneWidget);
+      final tfWidget = tester.widget<TextField>(inlineField);
+      expect(tfWidget.showCursor, isTrue);
+      expect(find.byType(AlertDialog), findsNothing);
+
+      // Type directly on the PDF and tap Done.
+      await tester.enterText(inlineField, 'Updated On Page');
+      await tester.tap(find.text('Done').first);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Updated On Page'), findsOneWidget);
+
+      // Tap existing text (already selected) to re-open the inline cursor edit box!
+      await tester.tap(find.text('Updated On Page'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byType(TextField), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Edited Again Inline');
+      await tester.tap(find.text('Done').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Edited Again Inline'), findsOneWidget);
+
       expect(tester.takeException(), isNull);
     },
   );
