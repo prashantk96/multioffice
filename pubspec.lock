@@ -309,6 +309,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.3"
+  google_mlkit_subject_segmentation:
+    dependency: "direct main"
+    description:
+      name: google_mlkit_subject_segmentation
+      sha256: ddf3ae5c7170d4e8a95acf81a26ee7ffa417a7f8183e3469ef84733ca4ba12e3
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.2"
   google_mobile_ads:
     dependency: "direct main"
     description:

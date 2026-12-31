@@ -5,7 +5,7 @@ import '../errors/app_exceptions.dart';
 import 'image_engine.dart';
 
 enum BgRemovalMode {
-  aiPerson('AI Person'),
+  aiPerson('AI Subject'),
   autoBorder('Smart Auto'),
   colorKey('Tap Color'),
   greenScreen('Green Screen');
@@ -386,9 +386,58 @@ abstract final class BackgroundRemoverEngine {
     return (width: w, height: h, rgbBytes: rgb);
   }
 
-  /// Converts a `0.0..1.0` AI person confidence map (from ML Kit) into a clean,
-  /// hair-refined [BgCutoutData] mask so `Person Fit`, `Edge`, `Trim`, and
-  /// `Hair Refine` respond instantaneously without re-running the neural network.
+  /// Runs [buildCutoutFromConfidenceMask] on a background isolate (or sync on
+  /// Web) so dragging sliders stays smooth at 60fps.
+  static Future<BgCutoutData> buildCutoutFromConfidenceMaskAsync({
+    required int width,
+    required int height,
+    required Uint8List rgbBytes,
+    required Float32List confidences,
+    double sensitivity = 40,
+    int featherRadius = 1,
+    int edgeTrim = 0,
+    bool refineHair = true,
+  }) async {
+    final req = (
+      width: width,
+      height: height,
+      rgbBytes: rgbBytes,
+      confidences: confidences,
+      sensitivity: sensitivity,
+      featherRadius: featherRadius,
+      edgeTrim: edgeTrim,
+      refineHair: refineHair,
+    );
+    if (kIsWeb) return _buildCutoutFromMaskRecord(req);
+    return compute(_buildCutoutFromMaskRecord, req);
+  }
+
+  static BgCutoutData _buildCutoutFromMaskRecord(
+    ({
+      int width,
+      int height,
+      Uint8List rgbBytes,
+      Float32List confidences,
+      double sensitivity,
+      int featherRadius,
+      int edgeTrim,
+      bool refineHair,
+    }) req,
+  ) =>
+      buildCutoutFromConfidenceMask(
+        width: req.width,
+        height: req.height,
+        rgbBytes: req.rgbBytes,
+        confidences: req.confidences,
+        sensitivity: req.sensitivity,
+        featherRadius: req.featherRadius,
+        edgeTrim: req.edgeTrim,
+        refineHair: req.refineHair,
+      );
+
+  /// Converts a `0.0..1.0` AI subject/person confidence map (from ML Kit) into
+  /// a clean, hair-matted [BgCutoutData] mask so `Subject Fit`, `Edge`, `Trim`,
+  /// and `Hair Refine` respond instantaneously without re-running the model.
   static BgCutoutData buildCutoutFromConfidenceMask({
     required int width,
     required int height,
@@ -401,10 +450,10 @@ abstract final class BackgroundRemoverEngine {
   }) {
     final n = width * height;
     final alpha = Uint8List(n);
-    // Higher sensitivity ("Person Fit") retains more soft hair/edge pixels;
+    // Higher sensitivity ("Subject Fit") retains more soft hair/edge pixels;
     // lower sensitivity tightens the silhouette to shave off halo background.
-    final center = (0.88 - sensitivity.clamp(0.0, 100.0) * 0.0060).clamp(0.22, 0.88);
-    const halfBand = 0.12;
+    final center = (0.86 - sensitivity.clamp(0.0, 100.0) * 0.0058).clamp(0.20, 0.86);
+    const halfBand = 0.14;
     final lo = (center - halfBand).clamp(0.0, 1.0);
     final hi = (center + halfBand).clamp(0.01, 1.0);
     final span = math.max(0.01, hi - lo);
@@ -436,21 +485,36 @@ abstract final class BackgroundRemoverEngine {
       }
     }
 
+    // Drop tiny disconnected background artifacts (lamps, chair corners, etc.)
+    // while keeping multi-person shots (>= 8% of primary subject area).
+    _dropStrayIslands(alpha, width, height);
+
     // Optional morphological erode (negative = shave halo) or dilate (positive = restore hair).
     final trim = edgeTrim.clamp(-3, 3);
     if (trim != 0) {
       _morphEdgeTrim(alpha, width, height, trim);
     }
 
-    // Joint bilateral guided filter snaps blurry 256x256 ML Kit edges directly
-    // onto real high-resolution RGB hair/clothing color boundaries.
-    if (refineHair) {
-      _refineEdgesWithJointBilateral(alpha, rgbBytes, width, height);
-    }
-
+    // If user requested soft blur without hair matting, apply before skip.
     final feather = featherRadius.clamp(0, 4);
-    if (feather > 0) {
+    if (!refineHair && feather > 0) {
       _featherAlpha(alpha, width, height, feather);
+    } else if (refineHair) {
+      // Peel leftover exterior wall/sky halos that sit inside coarse ML Kit
+      // masks straight inward up to the real hair/shoulder color boundary.
+      _peelExteriorBackgroundHalo(alpha, confidences, rgbBytes, width, height);
+
+      // Wide joint bilateral + local F/B color-line alpha matting snaps blurry
+      // segmentation transitions strictly onto high-res RGB hair/clothing edges.
+      _refineEdgesWithJointBilateral(alpha, rgbBytes, width, height);
+
+      // Preserve razor-sharp snapped hair strands: only apply a very light
+      // anti-alias pass when user explicitly asks for extra softness (Edge >= 2).
+      if (feather >= 2) {
+        _featherAlpha(alpha, width, height, feather - 1);
+      } else if (feather == 1) {
+        _antiAliasEdgeOnly(alpha, width, height);
+      }
     }
 
     var removedCount = 0;
@@ -951,9 +1015,249 @@ abstract final class BackgroundRemoverEngine {
     }
   }
 
-  /// Joint bilateral edge refinement: snaps coarse segmentation transitions
-  /// strictly along high-resolution RGB color boundaries (hair strands, ears,
-  /// shoulders) while leaving solid interior & outer background untouched.
+  /// Keeps the primary foreground subject plus any secondary component at least
+  /// 8% as large (preserving multi-person shots while removing floating blobs
+  /// *and* their soft outer blur rings completely).
+  static void _dropStrayIslands(Uint8List alpha, int w, int h) {
+    final n = w * h;
+    final labels = Int32List(n);
+    final sizes = <int>[0]; // 1-indexed component sizes
+    final queue = Int32List(n);
+    var nextLabel = 1;
+    var maxSize = 0;
+
+    for (var i = 0; i < n; i++) {
+      if (alpha[i] < 12 || labels[i] != 0) continue;
+      var head = 0;
+      var tail = 0;
+      queue[tail++] = i;
+      labels[i] = nextLabel;
+
+      while (head < tail) {
+        final cur = queue[head++];
+        final cx = cur % w;
+        if (cx > 0) {
+          final nb = cur - 1;
+          if (labels[nb] == 0 && alpha[nb] >= 12) {
+            labels[nb] = nextLabel;
+            queue[tail++] = nb;
+          }
+        }
+        if (cx < w - 1) {
+          final nb = cur + 1;
+          if (labels[nb] == 0 && alpha[nb] >= 12) {
+            labels[nb] = nextLabel;
+            queue[tail++] = nb;
+          }
+        }
+        if (cur >= w) {
+          final nb = cur - w;
+          if (labels[nb] == 0 && alpha[nb] >= 12) {
+            labels[nb] = nextLabel;
+            queue[tail++] = nb;
+          }
+        }
+        if (cur < n - w) {
+          final nb = cur + w;
+          if (labels[nb] == 0 && alpha[nb] >= 12) {
+            labels[nb] = nextLabel;
+            queue[tail++] = nb;
+          }
+        }
+      }
+
+      sizes.add(tail);
+      if (tail > maxSize) maxSize = tail;
+      nextLabel++;
+    }
+
+    if (maxSize == 0) return;
+    final keepMin = math.max(24, (maxSize * 0.08).round());
+    for (var i = 0; i < n; i++) {
+      final lbl = labels[i];
+      if (lbl > 0 && sizes[lbl] < keepMin) {
+        alpha[i] = 0;
+      }
+    }
+  }
+
+  /// Distance-limited, edge-barrier-protected BFS that peels leftover exterior
+  /// wall, sky, or room halo bands trapped inside coarse segmentation masks
+  /// directly up to the real high-resolution hair/shoulder boundary.
+  ///
+  /// Each flood front carries the RGB color of the local exterior background
+  /// pixel it entered from (with gentle exponential tracking for smooth wall
+  /// lighting gradients) and halts immediately at hair strands, skin, or
+  /// clothing edges.
+  static void _peelExteriorBackgroundHalo(
+    Uint8List alpha,
+    Float32List confidences,
+    Uint8List rgb,
+    int w,
+    int h,
+  ) {
+    final n = w * h;
+    // Allow generous peeling only in uncertain transition bands; keep peeling
+    // strictly shallow near high-confidence core regions so faces/clothes are safe.
+    final coreMaxDepth = (math.max(w, h) / 24).round().clamp(16, 30);
+    final edgeMaxDepth = (math.max(w, h) / 13).round().clamp(26, 52);
+    final visited = Uint8List(n);
+    final depth = Uint8List(n);
+    // FROZEN exterior anchor RGB per queued pixel (never drifted!).
+    final seedR = Uint8List(n);
+    final seedG = Uint8List(n);
+    final seedB = Uint8List(n);
+    final queue = Int32List(n);
+    var head = 0;
+    var tail = 0;
+
+    final origAlpha = Uint8List.fromList(alpha);
+
+    // Seed from every foreground boundary pixel that touches original sure exterior,
+    // sampling the background anchor color 3px further outward (when inside bounds
+    // and also sure exterior) so slight AI under-segmentation never treats a
+    // shoulder/hair pixel as "background" and peels inward into the subject.
+    for (var y = 0; y < h; y++) {
+      final row = y * w;
+      for (var x = 0; x < w; x++) {
+        final i = row + x;
+        if (origAlpha[i] != 0) continue;
+        visited[i] = 1;
+
+        for (var k = 0; k < 4; k++) {
+          final dx = k == 0 ? 1 : (k == 1 ? -1 : 0);
+          final dy = k == 2 ? 1 : (k == 3 ? -1 : 0);
+          final nx = x + dx;
+          final ny = y + dy;
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          final ni = ny * w + nx;
+          if (visited[ni] != 0 || origAlpha[ni] == 0) continue;
+
+          // Step 3px back into sure exterior along the opposite direction.
+          final bx = (x - dx * 3).clamp(0, w - 1);
+          final by = (y - dy * 3).clamp(0, h - 1);
+          final bi = by * w + bx;
+          if (origAlpha[bi] != 0) continue;
+          final bo = bi * 3;
+          final br = rgb[bo];
+          final bg = rgb[bo + 1];
+          final bb = rgb[bo + 2];
+
+          // Also verify the boundary pixel itself agrees with the exterior anchor.
+          final io = i * 3;
+          if (_colorDist(rgb[io], rgb[io + 1], rgb[io + 2], br, bg, bb) > 10.0) {
+            continue;
+          }
+
+          final no = ni * 3;
+          final d = _colorDist(rgb[no], rgb[no + 1], rgb[no + 2], br, bg, bb);
+          final tol = confidences[ni] < 0.85 ? 13.5 : 10.0;
+          if (d <= tol) {
+            visited[ni] = 1;
+            depth[ni] = 1;
+            seedR[ni] = br;
+            seedG[ni] = bg;
+            seedB[ni] = bb;
+            alpha[ni] = 0;
+            queue[tail++] = ni;
+          }
+        }
+      }
+    }
+
+    while (head < tail) {
+      final cur = queue[head++];
+      final cd = depth[cur];
+      final cx = cur % w;
+      final cy = cur ~/ w;
+      final co = cur * 3;
+      final cr = rgb[co];
+      final cg = rgb[co + 1];
+      final cb = rgb[co + 2];
+      final sr = seedR[cur];
+      final sg = seedG[cur];
+      final sb = seedB[cur];
+
+      for (var k = 0; k < 4; k++) {
+        final nx = cx + (k == 0 ? 1 : (k == 1 ? -1 : 0));
+        final ny = cy + (k == 2 ? 1 : (k == 3 ? -1 : 0));
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+        final ni = ny * w + nx;
+        if (visited[ni] != 0 || alpha[ni] == 0) continue;
+
+        final c = confidences[ni];
+        final limit = c < 0.85 ? edgeMaxDepth : coreMaxDepth;
+        if (cd >= limit) continue;
+
+        final no = ni * 3;
+        final nr = rgb[no];
+        final ng = rgb[no + 1];
+        final nb = rgb[no + 2];
+
+        final stepDist = _colorDist(nr, ng, nb, cr, cg, cb);
+        final seedDist = _colorDist(nr, ng, nb, sr, sg, sb);
+
+        final maxStep = c < 0.82 ? 7.5 : 5.0;
+        final maxSeed = c < 0.82 ? 13.5 : 10.0;
+        if (stepDist <= maxStep && seedDist <= maxSeed) {
+          visited[ni] = 1;
+          depth[ni] = cd < 255 ? cd + 1 : 255;
+          // Propagate exact frozen exterior anchor RGB so peel NEVER mutates
+          // into hair, skin, or clothing hues.
+          seedR[ni] = sr;
+          seedG[ni] = sg;
+          seedB[ni] = sb;
+          alpha[ni] = 0;
+          queue[tail++] = ni;
+        }
+      }
+    }
+  }
+
+  /// Gentle 1px edge anti-alias that keeps hair strands crisp instead of blurring
+  /// wide transitions like a box feather does.
+  static void _antiAliasEdgeOnly(Uint8List alpha, int w, int h) {
+    final orig = Uint8List.fromList(alpha);
+    for (var y = 1; y < h - 1; y++) {
+      final row = y * w;
+      for (var x = 1; x < w - 1; x++) {
+        final idx = row + x;
+        final a0 = orig[idx];
+        final l = orig[idx - 1];
+        final r = orig[idx + 1];
+        final u = orig[idx - w];
+        final d = orig[idx + w];
+        final mn = math.min(math.min(l, r), math.min(u, d));
+        final mx = math.max(math.max(l, r), math.max(u, d));
+        if (mx - mn < 36) continue;
+        final avg = (a0 * 4 + l + r + u + d) / 8.0;
+        alpha[idx] = avg.round().clamp(0, 255);
+      }
+    }
+  }
+
+  static const List<List<int>> _rayDirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [1, 1],
+    [-1, 1],
+    [1, -1],
+    [-1, -1],
+  ];
+
+  /// Adaptive wide joint bilateral + Porter-Duff color-line alpha matting.
+  ///
+  /// 1. Scales neighborhood reach to image resolution (e.g. `radius = 7` on
+  ///    960px → 15×15 neighborhood) using dense inner + sparse outer sampling
+  ///    so wide 256×256 hair halos are fully bridged at ~4× lower CPU cost.
+  /// 2. Falls back to an 8-ray scan (up to 16px) whenever a thick transition
+  ///    band lacks either sure foreground (`>=235`) or sure background (`<=20`).
+  /// 3. Projects mixed edge colors `C` onto the local `B → F` color line to
+  ///    recover wispy hair strands and suppress trapped cream/sky pockets,
+  ///    while falling back cleanly to bilateral filtering on low-contrast edges
+  ///    (e.g. light shirt on light wall) or distinct hues (skin, gold earrings).
   static void _refineEdgesWithJointBilateral(
     Uint8List alpha,
     Uint8List rgb,
@@ -961,18 +1265,27 @@ abstract final class BackgroundRemoverEngine {
     int h,
   ) {
     final orig = Uint8List.fromList(alpha);
-    const radius = 3;
-    const invTwoColorVar = 1.0 / (2.0 * 24.0 * 24.0);
-    const invTwoSpaceVar = 1.0 / (2.0 * 2.2 * 2.2);
+    final radius = (math.max(w, h) / 140).round().clamp(4, 7);
+    final rayMax = radius * 2 + 2;
+    const invTwoColorVar = 1.0 / (2.0 * 22.0 * 22.0);
+    final sigmaSpace = math.max(2.6, radius * 0.52);
+    final invTwoSpaceVar = 1.0 / (2.0 * sigmaSpace * sigmaSpace);
 
-    // Precompute spatial Gaussian weights for the 7x7 kernel.
-    final spatial = Float32List((radius * 2 + 1) * (radius * 2 + 1));
+    // Build dense-inner (<=2px) + sparse-outer (>2px step 2) sample offsets.
+    final offsets = <int>[];
+    final spatialWeights = <double>[];
     for (var dy = -radius; dy <= radius; dy++) {
       for (var dx = -radius; dx <= radius; dx++) {
-        spatial[(dy + radius) * (radius * 2 + 1) + (dx + radius)] =
-            math.exp(-(dx * dx + dy * dy) * invTwoSpaceVar);
+        final distSq = dx * dx + dy * dy;
+        if (distSq > radius * radius + 1) continue;
+        final isInner = dx.abs() <= 2 && dy.abs() <= 2;
+        if (!isInner && ((dx.abs() & 1) == 1 || (dy.abs() & 1) == 1)) continue;
+        offsets.add(dx);
+        offsets.add(dy);
+        spatialWeights.add(math.exp(-distSq * invTwoSpaceVar));
       }
     }
+    final sampleCount = spatialWeights.length;
 
     for (var y = 1; y < h - 1; y++) {
       final row = y * w;
@@ -981,90 +1294,168 @@ abstract final class BackgroundRemoverEngine {
         final a0 = orig[idx];
 
         // Fast skip: only refine transition pixels or immediate boundary ring.
-        var isEdge = a0 > 0 && a0 < 255;
+        var isEdge = a0 > 4 && a0 < 251;
         if (!isEdge) {
-          final minN = math.min(
+          final mn = math.min(
             math.min(orig[idx - 1], orig[idx + 1]),
             math.min(orig[idx - w], orig[idx + w]),
           );
-          final maxN = math.max(
+          final mx = math.max(
             math.max(orig[idx - 1], orig[idx + 1]),
             math.max(orig[idx - w], orig[idx + w]),
           );
-          isEdge = (maxN - minN) > 64;
+          isEdge = (mx - mn) > 48;
         }
         if (!isEdge) continue;
 
         final co = idx * 3;
-        final cr = rgb[co];
-        final cg = rgb[co + 1];
-        final cb = rgb[co + 2];
+        final cr = rgb[co].toDouble();
+        final cg = rgb[co + 1].toDouble();
+        final cb = rgb[co + 2].toDouble();
 
         var sumW = 0.0;
         var sumA = 0.0;
-        var fgR = 0.0, fgG = 0.0, fgB = 0.0, fgCnt = 0;
-        var bgR = 0.0, bgG = 0.0, bgB = 0.0, bgCnt = 0;
+        var fgR = 0.0, fgG = 0.0, fgB = 0.0, fgW = 0.0;
+        var bgR = 0.0, bgG = 0.0, bgB = 0.0, bgW = 0.0;
 
-        for (var dy = -radius; dy <= radius; dy++) {
+        for (var s = 0; s < sampleCount; s++) {
+          final dx = offsets[s * 2];
+          final dy = offsets[s * 2 + 1];
+          final nx = (x + dx).clamp(0, w - 1);
           final ny = (y + dy).clamp(0, h - 1);
-          final nRow = ny * w;
-          final sRow = (dy + radius) * (radius * 2 + 1);
-          for (var dx = -radius; dx <= radius; dx++) {
-            final nx = (x + dx).clamp(0, w - 1);
-            final ni = nRow + nx;
-            final no = ni * 3;
-            final nr = rgb[no];
-            final ng = rgb[no + 1];
-            final nb = rgb[no + 2];
-            final na = orig[ni];
+          final ni = ny * w + nx;
+          final no = ni * 3;
+          final nr = rgb[no].toDouble();
+          final ng = rgb[no + 1].toDouble();
+          final nb = rgb[no + 2].toDouble();
+          final na = orig[ni];
+          final sw = spatialWeights[s];
 
-            if (na >= 230) {
-              fgR += nr;
-              fgG += ng;
-              fgB += nb;
-              fgCnt++;
-            } else if (na <= 25) {
-              bgR += nr;
-              bgG += ng;
-              bgB += nb;
-              bgCnt++;
+          if (na >= 235) {
+            fgR += nr * sw;
+            fgG += ng * sw;
+            fgB += nb * sw;
+            fgW += sw;
+          } else if (na <= 20) {
+            bgR += nr * sw;
+            bgG += ng * sw;
+            bgB += nb * sw;
+            bgW += sw;
+          }
+
+          final d = _colorDist(cr.round(), cg.round(), cb.round(), nr.round(), ng.round(), nb.round());
+          final wt = sw * math.exp(-(d * d) * invTwoColorVar);
+          sumW += wt;
+          sumA += wt * na;
+        }
+
+        // Wide 8-ray fallback when sitting deep inside a wide fuzzy hair halo.
+        if (fgW == 0 || bgW == 0) {
+          for (final dir in _rayDirs) {
+            var foundF = fgW > 0;
+            var foundB = bgW > 0;
+            for (var step = radius + 1; step <= rayMax; step += 2) {
+              if (foundF && foundB) break;
+              final nx = x + dir[0] * step;
+              final ny = y + dir[1] * step;
+              if (nx < 0 || nx >= w || ny < 0 || ny >= h) break;
+              final ni = ny * w + nx;
+              final na = orig[ni];
+              final no = ni * 3;
+              if (!foundF && na >= 235) {
+                fgR += rgb[no];
+                fgG += rgb[no + 1];
+                fgB += rgb[no + 2];
+                fgW += 1.0;
+                foundF = true;
+              } else if (!foundB && na <= 20) {
+                bgR += rgb[no];
+                bgG += rgb[no + 1];
+                bgB += rgb[no + 2];
+                bgW += 1.0;
+                foundB = true;
+              }
             }
-
-            final d = _colorDist(cr, cg, cb, nr, ng, nb);
-            final wt = spatial[sRow + (dx + radius)] *
-                math.exp(-(d * d) * invTwoColorVar);
-            sumW += wt;
-            sumA += wt * na;
           }
         }
 
         var refined = sumW > 0 ? (sumA / sumW) : a0.toDouble();
 
-        // Local foreground-vs-background color disambiguation removes
-        // trapped bright/wall halos around dark hair strands cleanly.
-        if (fgCnt > 0 && bgCnt > 0) {
+        if (fgW > 0 && bgW > 0) {
+          final fR = fgR / fgW;
+          final fG = fgG / fgW;
+          final fB = fgB / fgW;
+          final bR = bgR / bgW;
+          final bG = bgG / bgW;
+          final bB = bgB / bgW;
+
+          final dFB = _colorDist(
+            fR.round(),
+            fG.round(),
+            fB.round(),
+            bR.round(),
+            bG.round(),
+            bB.round(),
+          );
           final dFg = _colorDist(
-            cr,
-            cg,
-            cb,
-            (fgR / fgCnt).round(),
-            (fgG / fgCnt).round(),
-            (fgB / fgCnt).round(),
+            cr.round(),
+            cg.round(),
+            cb.round(),
+            fR.round(),
+            fG.round(),
+            fB.round(),
           );
           final dBg = _colorDist(
-            cr,
-            cg,
-            cb,
-            (bgR / bgCnt).round(),
-            (bgG / bgCnt).round(),
-            (bgB / bgCnt).round(),
+            cr.round(),
+            cg.round(),
+            cb.round(),
+            bR.round(),
+            bG.round(),
+            bB.round(),
           );
-          if (dBg + 8.0 < dFg && refined < 215) {
-            // Color strongly matches local background wall/sky -> suppress halo.
-            refined *= (dBg / math.max(1.0, dFg)).clamp(0.0, 0.72);
-          } else if (dFg + 10.0 < dBg && refined > 55) {
-            // Color strongly matches local hair/subject -> crisp up strand.
-            refined = math.min(255.0, refined * 1.18 + 18.0);
+
+          // Strong contrast between local hair/subject and local wall/sky:
+          // apply Porter-Duff color-line alpha matting.
+          if (dFB >= 16.0) {
+            final vR = fR - bR;
+            final vG = fG - bG;
+            final vB = fB - bB;
+            final denom = vR * vR + vG * vG + vB * vB;
+            if (denom > 1.0) {
+              final t = (((cr - bR) * vR + (cg - bG) * vG + (cb - bB) * vB) /
+                      denom)
+                  .clamp(0.0, 1.0);
+              final projR = bR + vR * t;
+              final projG = bG + vG * t;
+              final projB = bB + vB * t;
+              final resid = _colorDist(
+                cr.round(),
+                cg.round(),
+                cb.round(),
+                projR.round(),
+                projG.round(),
+                projB.round(),
+              );
+
+              if (dBg < 9.5 && dFg > 24.0 && refined < 215) {
+                // Trapped wall/sky pocket between curls -> suppress cleanly.
+                refined = 0.0;
+              } else if (dBg + 6.0 < dFg && resid < dFB * 0.45 && refined < 220) {
+                // Mostly background blend -> pull smoothly toward color-line alpha.
+                final estA = t * 255.0;
+                final lineWeight = (1.0 - resid / (dFB * 0.55)).clamp(0.25, 0.78);
+                refined = refined * (1.0 - lineWeight) + estA * lineWeight;
+                if (refined < 34) refined = 0.0;
+              } else if (dFg + 8.0 < dBg && resid < dFB * 0.45 && refined > 42) {
+                // Mostly hair/subject strand -> preserve crisp wispy strand.
+                final estA = math.max(refined, t * 255.0);
+                final lineWeight = (1.0 - resid / (dFB * 0.55)).clamp(0.25, 0.72);
+                refined = refined * (1.0 - lineWeight) + estA * lineWeight;
+              } else if (resid < dFB * 0.30) {
+                // Clean linear mix right on the hair/background edge.
+                refined = refined * 0.42 + (t * 255.0) * 0.58;
+              }
+            }
           }
         }
 
@@ -1073,9 +1464,10 @@ abstract final class BackgroundRemoverEngine {
     }
   }
 
-  /// Builds an RGBA foreground cutout applying local foreground color
-  /// replacement on semi-transparent boundary pixels so dark hair has no white
-  /// or wall-colored fringe when placed on Red, Green, or dark scene backdrops.
+  /// Builds an RGBA foreground cutout using inverse-compositing color
+  /// decontamination (`U = (C - (1 - a) * B) / a`) blended with the nearest
+  /// sure foreground color `F` across a wide adaptive search window, removing
+  /// white, cream, or green edge halos around wispy hair on any backdrop.
   static img.Image _buildDecontaminatedForeground(
     int w,
     int h,
@@ -1085,10 +1477,26 @@ abstract final class BackgroundRemoverEngine {
     bool decontaminateEdges = true,
   }) {
     final fg = img.Image(width: w, height: h, numChannels: 4);
-    final sr = fallbackBgRgb[0];
-    final sg = fallbackBgRgb[1];
-    final sb = fallbackBgRgb[2];
+    final sr = fallbackBgRgb[0].toDouble();
+    final sg = fallbackBgRgb[1].toDouble();
+    final sb = fallbackBgRgb[2].toDouble();
     final n = w * h;
+    final radius = (math.max(w, h) / 140).round().clamp(4, 7);
+    final rayMax = radius * 2 + 4;
+
+    // Sparse-outer + dense-inner lookup for fast wide search.
+    final offsets = <int>[];
+    for (var dy = -radius; dy <= radius; dy++) {
+      for (var dx = -radius; dx <= radius; dx++) {
+        if (dx == 0 && dy == 0) continue;
+        final dSq = dx * dx + dy * dy;
+        if (dSq > radius * radius + 1) continue;
+        final isInner = dx.abs() <= 2 && dy.abs() <= 2;
+        if (!isInner && ((dx.abs() & 1) == 1 || (dy.abs() & 1) == 1)) continue;
+        offsets.add(dx);
+        offsets.add(dy);
+      }
+    }
 
     for (var i = 0; i < n; i++) {
       final a = alphaMask[i];
@@ -1097,43 +1505,112 @@ abstract final class BackgroundRemoverEngine {
       var g = rgbBytes[o + 1].toDouble();
       var b = rgbBytes[o + 2].toDouble();
 
-      if (decontaminateEdges && a > 0 && a < 238) {
+      if (decontaminateEdges && a > 0 && a < 244) {
         final x = i % w;
         final y = i ~/ w;
         var fR = 0.0, fG = 0.0, fB = 0.0, fCnt = 0;
-        for (var dy = -3; dy <= 3; dy++) {
-          final ny = y + dy;
-          if (ny < 0 || ny >= h) continue;
-          final nRow = ny * w;
-          for (var dx = -3; dx <= 3; dx++) {
-            final nx = x + dx;
-            if (nx < 0 || nx >= w) continue;
-            final ni = nRow + nx;
-            if (alphaMask[ni] >= 238) {
+        var bR = 0.0, bG = 0.0, bB = 0.0, bCnt = 0;
+
+        for (var k = 0; k < offsets.length; k += 2) {
+          final nx = x + offsets[k];
+          final ny = y + offsets[k + 1];
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          final ni = ny * w + nx;
+          final na = alphaMask[ni];
+          final no = ni * 3;
+          if (na >= 235) {
+            fR += rgbBytes[no];
+            fG += rgbBytes[no + 1];
+            fB += rgbBytes[no + 2];
+            fCnt++;
+          } else if (na <= 20) {
+            bR += rgbBytes[no];
+            bG += rgbBytes[no + 1];
+            bB += rgbBytes[no + 2];
+            bCnt++;
+          }
+        }
+
+        if (fCnt == 0 || bCnt == 0) {
+          for (final dir in _rayDirs) {
+            var foundF = fCnt > 0;
+            var foundB = bCnt > 0;
+            for (var step = radius + 1; step <= rayMax; step += 2) {
+              if (foundF && foundB) break;
+              final nx = x + dir[0] * step;
+              final ny = y + dir[1] * step;
+              if (nx < 0 || nx >= w || ny < 0 || ny >= h) break;
+              final ni = ny * w + nx;
+              final na = alphaMask[ni];
               final no = ni * 3;
-              fR += rgbBytes[no];
-              fG += rgbBytes[no + 1];
-              fB += rgbBytes[no + 2];
-              fCnt++;
+              if (!foundF && na >= 235) {
+                fR += rgbBytes[no];
+                fG += rgbBytes[no + 1];
+                fB += rgbBytes[no + 2];
+                fCnt++;
+                foundF = true;
+              } else if (!foundB && na <= 20) {
+                bR += rgbBytes[no];
+                bG += rgbBytes[no + 1];
+                bB += rgbBytes[no + 2];
+                bCnt++;
+                foundB = true;
+              }
             }
           }
         }
 
+        final aF = a / 255.0;
+        final bgMeanR = bCnt > 0 ? bR / bCnt : sr;
+        final bgMeanG = bCnt > 0 ? bG / bCnt : sg;
+        final bgMeanB = bCnt > 0 ? bB / bCnt : sb;
+
         if (fCnt > 0) {
-          // Pull edge pixel color cleanly toward the real nearest hair/subject RGB.
-          final blend = ((238 - a) / 238.0).clamp(0.0, 0.88);
-          r = r * (1.0 - blend) + (fR / fCnt) * blend;
-          g = g * (1.0 - blend) + (fG / fCnt) * blend;
-          b = b * (1.0 - blend) + (fB / fCnt) * blend;
+          final fgMeanR = fR / fCnt;
+          final fgMeanG = fG / fCnt;
+          final fgMeanB = fB / fCnt;
+          final dFB = _colorDist(
+            fgMeanR.round(),
+            fgMeanG.round(),
+            fgMeanB.round(),
+            bgMeanR.round(),
+            bgMeanG.round(),
+            bgMeanB.round(),
+          );
+          if (dFB >= 16.0 && aF > 0.08) {
+            // Inverse Porter-Duff unmix removes trapped wall/sky color from hair.
+            final invA = 1.0 / math.max(aF, 0.28);
+            final oneMinus = 1.0 - aF;
+            final uR = ((r - oneMinus * bgMeanR) * invA).clamp(0.0, 255.0);
+            final uG = ((g - oneMinus * bgMeanG) * invA).clamp(0.0, 255.0);
+            final uB = ((b - oneMinus * bgMeanB) * invA).clamp(0.0, 255.0);
+            // At very low alpha rely strongly on sure foreground RGB to avoid noise.
+            final fgBlend = (1.0 - aF).clamp(0.15, 0.85);
+            r = uR * (1.0 - fgBlend) + fgMeanR * fgBlend;
+            g = uG * (1.0 - fgBlend) + fgMeanG * fgBlend;
+            b = uB * (1.0 - fgBlend) + fgMeanB * fgBlend;
+          } else {
+            final blend = ((244 - a) / 244.0).clamp(0.0, 0.88);
+            r = r * (1.0 - blend) + fgMeanR * blend;
+            g = g * (1.0 - blend) + fgMeanG * blend;
+            b = b * (1.0 - blend) + fgMeanB * blend;
+          }
         } else {
-          final pull = ((238 - a) / 238.0) * 0.45;
-          r = ((r - sr * pull) / (1.0 - pull)).clamp(0.0, 255.0);
-          g = ((g - sg * pull) / (1.0 - pull)).clamp(0.0, 255.0);
-          b = ((b - sb * pull) / (1.0 - pull)).clamp(0.0, 255.0);
+          final pull = ((244 - a) / 244.0) * 0.45;
+          r = ((r - bgMeanR * pull) / (1.0 - pull)).clamp(0.0, 255.0);
+          g = ((g - bgMeanG * pull) / (1.0 - pull)).clamp(0.0, 255.0);
+          b = ((b - bgMeanB * pull) / (1.0 - pull)).clamp(0.0, 255.0);
         }
       }
 
-      fg.setPixelRgba(i % w, i ~/ w, r.round().clamp(0, 255), g.round().clamp(0, 255), b.round().clamp(0, 255), a);
+      fg.setPixelRgba(
+        i % w,
+        i ~/ w,
+        r.round().clamp(0, 255),
+        g.round().clamp(0, 255),
+        b.round().clamp(0, 255),
+        a,
+      );
     }
     return fg;
   }

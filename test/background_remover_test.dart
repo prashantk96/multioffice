@@ -275,6 +275,7 @@ void main() {
         confidences: conf,
         sensitivity: 15,
         featherRadius: 0,
+        refineHair: false,
       );
       final soft = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
         width: 100,
@@ -283,6 +284,7 @@ void main() {
         confidences: conf,
         sensitivity: 80,
         featherRadius: 0,
+        refineHair: false,
       );
 
       // Corner background removed in both; person core opaque in both.
@@ -291,7 +293,7 @@ void main() {
       expect(tight.alphaMask[50 * 100 + 50], 255);
       expect(soft.alphaMask[50 * 100 + 50], 255);
 
-      // Higher sensitivity ("Person Fit") retains more of the soft edge (0.52).
+      // Higher sensitivity ("Subject Fit") retains more of the soft edge (0.52).
       expect(soft.alphaMask[50 * 100 + 32], greaterThan(tight.alphaMask[50 * 100 + 32]));
       expect(soft.removedPercent, lessThan(tight.removedPercent));
 
@@ -366,6 +368,88 @@ void main() {
         lessThan(unrefined.alphaMask[50 * 100 + 31]),
       );
       expect(refined.alphaMask[50 * 100 + 35], greaterThan(220));
+    });
+
+    test('dropStrayIslands removes disconnected blob and its soft blur ring', () async {
+      final png = _makeSubjectOnBg(
+        width: 120,
+        height: 120,
+        bg: img.ColorRgb8(240, 240, 238),
+        fg: img.ColorRgb8(40, 40, 45),
+      );
+      final working = await BackgroundRemoverEngine.decodeWorkingRgb(png);
+
+      final conf = Float32List(120 * 120);
+      for (var y = 0; y < 120; y++) {
+        for (var x = 0; x < 120; x++) {
+          final i = y * 120 + x;
+          // Primary subject (large centered block)
+          if (x >= 35 && x <= 85 && y >= 25 && y <= 95) {
+            conf[i] = 0.96;
+          } else if (x >= 8 && x <= 14 && y >= 8 && y <= 14) {
+            // Disconnected small false-positive core
+            conf[i] = 0.90;
+          } else if (x >= 5 && x <= 17 && y >= 5 && y <= 17) {
+            // Soft outer blur ring around the disconnected artifact
+            conf[i] = 0.42;
+          } else {
+            conf[i] = 0.02;
+          }
+        }
+      }
+
+      final res = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
+        width: 120,
+        height: 120,
+        rgbBytes: working.rgbBytes,
+        confidences: conf,
+        sensitivity: 50,
+        featherRadius: 0,
+        refineHair: true,
+      );
+
+      // Entire disconnected blob AND its faint outer blur ring are gone.
+      expect(res.alphaMask[11 * 120 + 11], 0);
+      expect(res.alphaMask[6 * 120 + 6], 0);
+      // Primary subject stays completely opaque.
+      expect(res.alphaMask[60 * 120 + 60], 255);
+    });
+
+    test('wide exterior wall halo peels cleanly without drifting into face or shirt', () async {
+      final image = img.Image(width: 120, height: 120);
+      img.fill(image, color: img.ColorRgb8(210, 206, 198)); // cream wall
+      // Person silhouette: dark hair on top, warm skin face, light gray shirt below
+      img.fillRect(image, x1: 42, y1: 25, x2: 78, y2: 45, color: img.ColorRgb8(30, 26, 24));
+      img.fillRect(image, x1: 44, y1: 46, x2: 76, y2: 68, color: img.ColorRgb8(195, 148, 120));
+      img.fillRect(image, x1: 36, y1: 69, x2: 84, y2: 105, color: img.ColorRgb8(165, 168, 174));
+      final png = Uint8List.fromList(img.encodePng(image));
+      final working = await BackgroundRemoverEngine.decodeWorkingRgb(png);
+
+      // Coarse mask mistakenly marks a wide 12px cream wall halo as solid foreground (0.95).
+      final conf = Float32List(120 * 120);
+      for (var y = 0; y < 120; y++) {
+        for (var x = 0; x < 120; x++) {
+          final insideWide = x >= 24 && x <= 96 && y >= 14 && y <= 108;
+          conf[y * 120 + x] = insideWide ? 0.95 : 0.02;
+        }
+      }
+
+      final res = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
+        width: 120,
+        height: 120,
+        rgbBytes: working.rgbBytes,
+        confidences: conf,
+        sensitivity: 42,
+        featherRadius: 1,
+        refineHair: true,
+      );
+
+      // Wide wall halo (x=32, y=35) is peeled cleanly away.
+      expect(res.alphaMask[35 * 120 + 32], 0);
+      // Hair, face skin, and light gray shirt cores remain 100% solid.
+      expect(res.alphaMask[35 * 120 + 60], 255);
+      expect(res.alphaMask[56 * 120 + 60], 255);
+      expect(res.alphaMask[85 * 120 + 60], 255);
     });
   });
 }

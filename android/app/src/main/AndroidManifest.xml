@@ -11,6 +11,10 @@
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-3940256099942544~3347511713"/>
+        <!-- Auto-download Google ML Kit Subject Segmentation model via Play Services (falls back to bundled offline Selfie Segmentation if unavailable) -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="subject_segment"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

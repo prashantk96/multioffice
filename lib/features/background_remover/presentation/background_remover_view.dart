@@ -39,16 +39,19 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
   Uint8List? _cutoutPreviewPng;
   final List<Uint8List> _maskUndoStack = [];
 
-  // Cached ML Kit AI Person confidence mask for instant slider updates
+  // Cached ML Kit AI Subject/Person confidence mask for instant slider updates
   int _workingW = 0;
   int _workingH = 0;
   Uint8List? _workingRgb;
   Float32List? _aiConfidenceMask;
   bool _usedAiMask = false;
+  String _aiEngineLabel = 'AI Subject';
+  bool _rebuildingMask = false;
+  bool _rebuildQueued = false;
 
   // Removal settings
   BgRemovalMode _removalMode = BgRemovalMode.aiPerson;
-  double _tolerance = 38;
+  double _tolerance = 42;
   int _feather = 1;
   int _edgeTrim = 0; // -3 (shave halo) .. +3 (restore hair)
   bool _refineHair = true;
@@ -232,27 +235,44 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
     await _runRemoval();
   }
 
-  void _rebuildFromCachedAiMask() {
+  Future<void> _rebuildFromCachedAiMask() async {
     final mask = _aiConfidenceMask;
     final rgb = _workingRgb;
     if (mask == null || rgb == null || _workingW <= 0 || _workingH <= 0) return;
-    final result = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
-      width: _workingW,
-      height: _workingH,
-      rgbBytes: rgb,
-      confidences: mask,
-      sensitivity: _tolerance,
-      featherRadius: _feather,
-      edgeTrim: _edgeTrim,
-      refineHair: _refineHair,
-    );
-    final preview = BackgroundRemoverEngine.encodeCutoutPreviewPng(result);
-    setState(() {
-      _cutout = result;
-      _cutoutPreviewPng = preview;
-      _usedAiMask = true;
-      _maskUndoStack.clear();
-    });
+
+    if (_rebuildingMask) {
+      _rebuildQueued = true;
+      return;
+    }
+
+    _rebuildingMask = true;
+    try {
+      final result =
+          await BackgroundRemoverEngine.buildCutoutFromConfidenceMaskAsync(
+        width: _workingW,
+        height: _workingH,
+        rgbBytes: rgb,
+        confidences: mask,
+        sensitivity: _tolerance,
+        featherRadius: _feather,
+        edgeTrim: _edgeTrim,
+        refineHair: _refineHair,
+      );
+      final preview = BackgroundRemoverEngine.encodeCutoutPreviewPng(result);
+      if (!mounted) return;
+      setState(() {
+        _cutout = result;
+        _cutoutPreviewPng = preview;
+        _usedAiMask = true;
+        _maskUndoStack.clear();
+      });
+    } finally {
+      _rebuildingMask = false;
+      if (_rebuildQueued && mounted) {
+        _rebuildQueued = false;
+        _rebuildFromCachedAiMask();
+      }
+    }
   }
 
   Future<void> _runRemoval() async {
@@ -261,9 +281,9 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
     setState(() => _busy = true);
     try {
       if (_removalMode == BgRemovalMode.aiPerson) {
-        // Fast path: re-threshold cached ML Kit mask instantly on slider moves.
+        // Fast path: re-threshold cached ML Kit mask on isolate without re-running model.
         if (_aiConfidenceMask != null && _workingRgb != null) {
-          _rebuildFromCachedAiMask();
+          await _rebuildFromCachedAiMask();
           return;
         }
 
@@ -274,23 +294,27 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
           _workingRgb = working.rgbBytes;
         }
 
-        final aiMask = await PersonSegmentationService.segmentPersonMask(
+        final aiRes = await PersonSegmentationService.segmentSubjectMask(
           width: _workingW,
           height: _workingH,
           rgbBytes: _workingRgb!,
         );
         if (!mounted) return;
 
-        if (aiMask != null) {
-          _aiConfidenceMask = aiMask;
-          _rebuildFromCachedAiMask();
+        if (aiRes != null) {
+          _aiConfidenceMask = aiRes.confidences;
+          _aiEngineLabel = aiRes.engineLabel;
+          await _rebuildFromCachedAiMask();
+          if (aiRes.fallbackNote != null && mounted) {
+            Get.snackbar('Using Offline AI', aiRes.fallbackNote!);
+          }
           return;
         }
 
-        // Graceful fallback when running on desktop/web or when no person is found.
+        // Graceful fallback when running on desktop/web or when no subject is found.
         if (PersonSegmentationService.isSupported) {
           Get.snackbar(
-            'No Person Detected',
+            'No Subject Detected',
             'Switched to Smart Auto color removal. Try Tap Color or Erase brush for fine edits.',
           );
         }
@@ -666,7 +690,7 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                '100% on-device & private • AI Person detection (ML Kit) + Smart Auto, Tap-Color, Green Screen & Erase/Restore brush',
+                '100% on-device & private • ML Kit HD Subject & offline AI Selfie + Smart Auto, Tap-Color, Green Screen & Erase/Restore brush',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 11.5,
@@ -706,7 +730,7 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      '${_usedAiMask ? 'AI Person • ' : ''}${c.removedPercent.round()}% removed • ${_interactionLabel()}',
+                      '${_usedAiMask ? '$_aiEngineLabel • ' : ''}${c.removedPercent.round()}% removed • ${_interactionLabel()}',
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -937,7 +961,7 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
             children: [
               // Active tab content
               SizedBox(
-                height: _bottomTab == 1 ? 196 : 158,
+                height: _bottomTab == 1 ? 232 : 158,
                 child: switch (_bottomTab) {
                   0 => _buildBackgroundTab(scheme),
                   1 => _buildCutoutTab(scheme),
@@ -1191,7 +1215,9 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
         Row(
           children: [
             Text(
-              _removalMode == BgRemovalMode.aiPerson ? 'Person Fit' : 'Sensitivity',
+              _removalMode == BgRemovalMode.aiPerson
+                  ? 'Subject Fit'
+                  : 'Sensitivity',
               style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
             ),
             Expanded(
@@ -1241,12 +1267,26 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
             ),
           ],
         ),
-        if (_removalMode == BgRemovalMode.aiPerson)
+        if (_removalMode == BgRemovalMode.aiPerson) ...[
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _cutoutPresetChip('Balanced', sens: 42, trim: 0, edge: 1, hair: true),
+                const SizedBox(width: 6),
+                _cutoutPresetChip('Fine Hair', sens: 60, trim: 0, edge: 0, hair: true),
+                const SizedBox(width: 6),
+                _cutoutPresetChip('Crisp', sens: 30, trim: -1, edge: 0, hair: true),
+                const SizedBox(width: 6),
+                _cutoutPresetChip('Soft', sens: 50, trim: 0, edge: 2, hair: false),
+              ],
+            ),
+          ),
           Row(
             children: [
               FilterChip(
                 avatar: const Icon(Icons.auto_awesome_rounded, size: 14),
-                label: const Text('Hair Refine', style: TextStyle(fontSize: 10.5)),
+                label: const Text('Hair Matting', style: TextStyle(fontSize: 10.5)),
                 selected: _refineHair,
                 visualDensity: VisualDensity.compact,
                 onSelected: (v) {
@@ -1254,8 +1294,8 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
                   if (_aiConfidenceMask != null) _rebuildFromCachedAiMask();
                 },
               ),
-              const SizedBox(width: 8),
-              const Text('Trim', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 6),
+              const Text('Tight', style: TextStyle(fontSize: 10, color: Colors.grey)),
               Expanded(
                 child: Slider(
                   value: _edgeTrim.toDouble(),
@@ -1268,6 +1308,7 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
                   },
                 ),
               ),
+              const Text('Full', style: TextStyle(fontSize: 10, color: Colors.grey)),
               SizedBox(
                 width: 24,
                 child: Text(
@@ -1278,6 +1319,7 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
               ),
             ],
           ),
+        ],
         Row(
           children: [
             ChoiceChip(
@@ -1339,6 +1381,35 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
           ],
         ),
       ],
+    );
+  }
+
+  Widget _cutoutPresetChip(
+    String label, {
+    required double sens,
+    required int trim,
+    required int edge,
+    required bool hair,
+  }) {
+    final active = (_tolerance - sens).abs() < 1 &&
+        _edgeTrim == trim &&
+        _feather == edge &&
+        _refineHair == hair;
+    return ChoiceChip(
+      label: Text(label, style: const TextStyle(fontSize: 10.5)),
+      selected: active,
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) {
+        setState(() {
+          _tolerance = sens;
+          _edgeTrim = trim;
+          _feather = edge;
+          _refineHair = hair;
+        });
+        if (_aiConfidenceMask != null) {
+          _rebuildFromCachedAiMask();
+        }
+      },
     );
   }
 

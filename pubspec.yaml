@@ -57,6 +57,7 @@ dependencies:
   image_picker: ^1.2.4
   google_mobile_ads: ^9.3.0
   google_mlkit_selfie_segmentation: ^1.0.3
+  google_mlkit_subject_segmentation: ^0.3.2
 
 dev_dependencies:
   flutter_test:
