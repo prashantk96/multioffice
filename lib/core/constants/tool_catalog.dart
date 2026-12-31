@@ -109,6 +109,28 @@ abstract final class ToolCatalog {
       arguments: {'tab': 1},
       keywords: ['image', 'compress', 'kb', 'size', 'optimize', 'exam'],
     ),
+    ToolItem(
+      id: 'bg_remover',
+      title: 'Background Remover',
+      subtitle: 'Remove bg & add colors, landscapes, rooms',
+      icon: Icons.auto_fix_high_rounded,
+      color: AppColors.imagePurple,
+      category: ToolCategory.image,
+      route: AppRoutes.backgroundRemover,
+      keywords: [
+        'background',
+        'remover',
+        'remove bg',
+        'cutout',
+        'transparent',
+        'white',
+        'red',
+        'green',
+        'landscape',
+        'apartment',
+        'passport',
+      ],
+    ),
 
     // QR & Barcode
     ToolItem(

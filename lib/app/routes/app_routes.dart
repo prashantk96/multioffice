@@ -18,4 +18,5 @@ abstract final class AppRoutes {
   static const String pdfEditor = '/pdf-editor';
   static const String fileConverter = '/file-converter';
   static const String ocr = '/ocr';
+  static const String backgroundRemover = '/background-remover';
 }

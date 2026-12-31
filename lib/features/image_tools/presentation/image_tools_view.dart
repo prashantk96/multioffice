@@ -2,12 +2,14 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../../app/routes/app_routes.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/image_engine.dart';
 import '../../../core/services/ad_service.dart';
 import '../../../core/services/share_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/labeled_tool_button.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 
 /// Image Resizer & Target-KB Compressor (supports batch processing and
@@ -226,6 +228,14 @@ class _ImageToolsViewState extends State<ImageToolsView>
     return Scaffold(
       appBar: AppBar(
         title: const Text('Image Tools'),
+        actions: [
+          LabeledToolButton(
+            icon: Icons.auto_fix_high_rounded,
+            label: 'Remove BG',
+            onPressed: () => Get.toNamed(AppRoutes.backgroundRemover),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           tabs: const [

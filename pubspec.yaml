@@ -82,6 +82,7 @@ flutter:
   # Bundled offline-first open-source fonts (SIL OFL, Apache 2.0, Ubuntu Font Licence)
   assets:
     - assets/fonts/
+    - assets/backgrounds/
 
   fonts:
     - family: Inter

@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 import '../../features/archive_tools/presentation/archive_tools_view.dart';
+import '../../features/background_remover/presentation/background_remover_view.dart';
 import '../../features/calculators/presentation/calculators_view.dart';
 import '../../features/dashboard/presentation/adaptive_shell_view.dart';
 import '../../features/dashboard/presentation/global_search_view.dart';
@@ -48,5 +49,9 @@ abstract final class AppPages {
       page: () => const FileConverterView(),
     ),
     GetPage(name: AppRoutes.ocr, page: () => const OcrView()),
+    GetPage(
+      name: AppRoutes.backgroundRemover,
+      page: () => const BackgroundRemoverView(),
+    ),
   ];
 }

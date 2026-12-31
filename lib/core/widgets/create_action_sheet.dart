@@ -103,6 +103,13 @@ class CreateActionSheet extends StatelessWidget {
         onTap: () => Get.toNamed(AppRoutes.imageTools, arguments: {'tab': 1}),
       ),
       _CreateOption(
+        icon: Icons.auto_fix_high_rounded,
+        title: 'Remove BG',
+        subtitle: 'Colors, landscapes & rooms',
+        color: AppColors.imagePurple,
+        onTap: () => Get.toNamed(AppRoutes.backgroundRemover),
+      ),
+      _CreateOption(
         icon: Icons.folder_zip_rounded,
         title: 'Create ZIP',
         subtitle: 'Bundle files securely',
