@@ -5,6 +5,7 @@ import '../errors/app_exceptions.dart';
 import 'image_engine.dart';
 
 enum BgRemovalMode {
+  aiPerson('AI Person'),
   autoBorder('Smart Auto'),
   colorKey('Tap Color'),
   greenScreen('Green Screen');
@@ -338,6 +339,125 @@ class BgComposeRequest {
 /// backdrop compositor supporting solid colors, gradients, bundled landscapes
 /// & apartments, custom user photos, color-keying, and manual Erase/Restore.
 abstract final class BackgroundRemoverEngine {
+  /// Decodes, EXIF-orients, and downscales an image into an RGB working buffer
+  /// shared identically between ML Kit AI Person segmentation and our compositor.
+  static Future<({int width, int height, Uint8List rgbBytes})> decodeWorkingRgb(
+    Uint8List bytes, {
+    int maxWorkingDim = 960,
+  }) async {
+    final req = (bytes: bytes, maxWorkingDim: maxWorkingDim);
+    if (kIsWeb) return _decodeWorkingRgbSync(req);
+    return compute(_decodeWorkingRgbSync, req);
+  }
+
+  static ({int width, int height, Uint8List rgbBytes}) _decodeWorkingRgbSync(
+    ({Uint8List bytes, int maxWorkingDim}) req,
+  ) {
+    if (req.bytes.isEmpty) {
+      throw const InvalidFileException('Image file is empty.');
+    }
+    final decoded = img.decodeImage(req.bytes);
+    if (decoded == null) {
+      throw const InvalidFileException('Unsupported or corrupted image format.');
+    }
+    var src = img.bakeOrientation(decoded);
+    if (req.maxWorkingDim > 0 &&
+        math.max(src.width, src.height) > req.maxWorkingDim) {
+      final ratio = req.maxWorkingDim / math.max(src.width, src.height);
+      src = img.copyResize(
+        src,
+        width: math.max(16, (src.width * ratio).round()),
+        height: math.max(16, (src.height * ratio).round()),
+        interpolation: img.Interpolation.average,
+      );
+    }
+    final w = src.width;
+    final h = src.height;
+    final rgb = Uint8List(w * h * 3);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final px = src.getPixel(x, y);
+        final o = (y * w + x) * 3;
+        rgb[o] = px.r.toInt().clamp(0, 255);
+        rgb[o + 1] = px.g.toInt().clamp(0, 255);
+        rgb[o + 2] = px.b.toInt().clamp(0, 255);
+      }
+    }
+    return (width: w, height: h, rgbBytes: rgb);
+  }
+
+  /// Converts a `0.0..1.0` AI person confidence map (from ML Kit) into a clean,
+  /// soft-edged [BgCutoutData] mask in milliseconds so Sensitivity & Edge sliders
+  /// respond instantaneously without re-running the neural network.
+  static BgCutoutData buildCutoutFromConfidenceMask({
+    required int width,
+    required int height,
+    required Uint8List rgbBytes,
+    required Float32List confidences,
+    double sensitivity = 45,
+    int featherRadius = 1,
+  }) {
+    final n = width * height;
+    final alpha = Uint8List(n);
+    // Higher sensitivity removes more background around hair/edges.
+    final center = (0.85 - sensitivity.clamp(0.0, 100.0) * 0.0062).clamp(0.20, 0.85);
+    const halfBand = 0.14;
+    final lo = (center - halfBand).clamp(0.0, 1.0);
+    final hi = (center + halfBand).clamp(0.01, 1.0);
+    final span = math.max(0.01, hi - lo);
+
+    var bgR = 0.0;
+    var bgG = 0.0;
+    var bgB = 0.0;
+    var bgCnt = 0;
+    var removedCount = 0;
+
+    for (var i = 0; i < n; i++) {
+      final c = confidences[i].clamp(0.0, 1.0);
+      final int a;
+      if (c <= lo) {
+        a = 0;
+      } else if (c >= hi) {
+        a = 255;
+      } else {
+        // Smoothstep S-curve for natural hair & shoulder edges.
+        final t = ((c - lo) / span).clamp(0.0, 1.0);
+        a = ((t * t * (3.0 - 2.0 * t)) * 255.0).round();
+      }
+      alpha[i] = a;
+      if (a < 128) removedCount++;
+      if (a == 0 && (i & 7) == 0) {
+        final o = i * 3;
+        bgR += rgbBytes[o];
+        bgG += rgbBytes[o + 1];
+        bgB += rgbBytes[o + 2];
+        bgCnt++;
+      }
+    }
+
+    final feather = featherRadius.clamp(0, 4);
+    if (feather > 0) {
+      _featherAlpha(alpha, width, height, feather);
+    }
+
+    final avgBg = bgCnt > 0
+        ? [
+            (bgR / bgCnt).round().clamp(0, 255),
+            (bgG / bgCnt).round().clamp(0, 255),
+            (bgB / bgCnt).round().clamp(0, 255),
+          ]
+        : [255, 255, 255];
+
+    return BgCutoutData(
+      width: width,
+      height: height,
+      rgbBytes: rgbBytes,
+      alphaMask: alpha,
+      removedRgb: avgBg,
+      removedPercent: n > 0 ? (removedCount * 100.0 / n) : 0.0,
+    );
+  }
+
   /// Removes the image background and returns a reusable cutout mask + RGB buffer.
   static Future<BgCutoutData> removeBackground(BgRemoveRequest req) async {
     if (kIsWeb) return _removeBackgroundSync(req);
@@ -519,6 +639,7 @@ abstract final class BackgroundRemoverEngine {
             }
           }
         }
+      case BgRemovalMode.aiPerson:
       case BgRemovalMode.autoBorder:
         final palette = _dominantBorderPalette(rgb, w, h);
         final primary = palette.first;

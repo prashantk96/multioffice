@@ -240,5 +240,60 @@ void main() {
         expect(decoded, isNotNull, reason: 'Unreadable ${preset.assetPath}');
       }
     });
+
+    test('decodeWorkingRgb and buildCutoutFromConfidenceMask handle AI person masks', () async {
+      final png = _makeSubjectOnBg(
+        width: 100,
+        height: 100,
+        bg: img.ColorRgb8(180, 175, 165),
+        fg: img.ColorRgb8(45, 75, 130),
+      );
+      final working = await BackgroundRemoverEngine.decodeWorkingRgb(png);
+      expect(working.width, 100);
+      expect(working.height, 100);
+      expect(working.rgbBytes.length, 100 * 100 * 3);
+
+      // Synthetic AI person confidence map: background=0.05, soft hair=0.52, body=0.96.
+      final conf = Float32List(100 * 100);
+      for (var y = 0; y < 100; y++) {
+        for (var x = 0; x < 100; x++) {
+          final idx = y * 100 + x;
+          if (x >= 35 && x <= 65 && y >= 25 && y <= 85) {
+            conf[idx] = 0.96;
+          } else if (x >= 30 && x <= 70 && y >= 20 && y <= 88) {
+            conf[idx] = 0.52;
+          } else {
+            conf[idx] = 0.05;
+          }
+        }
+      }
+
+      final tight = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
+        width: 100,
+        height: 100,
+        rgbBytes: working.rgbBytes,
+        confidences: conf,
+        sensitivity: 15,
+        featherRadius: 0,
+      );
+      final soft = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
+        width: 100,
+        height: 100,
+        rgbBytes: working.rgbBytes,
+        confidences: conf,
+        sensitivity: 80,
+        featherRadius: 0,
+      );
+
+      // Corner background removed in both; person core opaque in both.
+      expect(tight.alphaMask[0], 0);
+      expect(soft.alphaMask[0], 0);
+      expect(tight.alphaMask[50 * 100 + 50], 255);
+      expect(soft.alphaMask[50 * 100 + 50], 255);
+
+      // Higher sensitivity ("Person Fit") retains more of the soft edge (0.52).
+      expect(soft.alphaMask[50 * 100 + 32], greaterThan(tight.alphaMask[50 * 100 + 32]));
+      expect(soft.removedPercent, lessThan(tight.removedPercent));
+    });
   });
 }

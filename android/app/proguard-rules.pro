@@ -14,3 +14,10 @@
 -keep class com.google.android.gms.ads.MobileAdsInitProvider { *; }
 -keep class io.flutter.plugins.googlemobileads.** { *; }
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Keep ML Kit Selfie Segmentation reflection/JNI entrypoints under R8 full mode
+-keep class com.google.mlkit.vision.segmentation.** { *; }
+-keep class com.google.mlkit.vision.common.** { *; }
+-keep class com.google.mlkit.common.** { *; }
+-keep class com.google_mlkit_selfie_segmentation.** { *; }
+

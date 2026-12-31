@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/processing/background_remover_engine.dart';
 import '../../../core/services/ad_service.dart';
+import '../../../core/services/person_segmentation_service.dart';
 import '../../../core/services/share_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
@@ -37,10 +39,17 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
   Uint8List? _cutoutPreviewPng;
   final List<Uint8List> _maskUndoStack = [];
 
+  // Cached ML Kit AI Person confidence mask for instant slider updates
+  int _workingW = 0;
+  int _workingH = 0;
+  Uint8List? _workingRgb;
+  Float32List? _aiConfidenceMask;
+  bool _usedAiMask = false;
+
   // Removal settings
-  BgRemovalMode _removalMode = BgRemovalMode.autoBorder;
-  double _tolerance = 34;
-  int _feather = 2;
+  BgRemovalMode _removalMode = BgRemovalMode.aiPerson;
+  double _tolerance = 48;
+  int _feather = 1;
   bool _removeInteriorGaps = true;
   bool _connectedOnly = false;
   int? _pickedColorHex;
@@ -207,6 +216,9 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
       _sourceBytes = bytes;
       _cutout = null;
       _cutoutPreviewPng = null;
+      _workingRgb = null;
+      _aiConfidenceMask = null;
+      _usedAiMask = false;
       _maskUndoStack.clear();
       _showOriginal = false;
       _offsetX = 0;
@@ -218,15 +230,74 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
     await _runRemoval();
   }
 
+  void _rebuildFromCachedAiMask() {
+    final mask = _aiConfidenceMask;
+    final rgb = _workingRgb;
+    if (mask == null || rgb == null || _workingW <= 0 || _workingH <= 0) return;
+    final result = BackgroundRemoverEngine.buildCutoutFromConfidenceMask(
+      width: _workingW,
+      height: _workingH,
+      rgbBytes: rgb,
+      confidences: mask,
+      sensitivity: _tolerance,
+      featherRadius: _feather,
+    );
+    final preview = BackgroundRemoverEngine.encodeCutoutPreviewPng(result);
+    setState(() {
+      _cutout = result;
+      _cutoutPreviewPng = preview;
+      _usedAiMask = true;
+      _maskUndoStack.clear();
+    });
+  }
+
   Future<void> _runRemoval() async {
     final src = _sourceBytes;
     if (src == null) return;
     setState(() => _busy = true);
     try {
+      if (_removalMode == BgRemovalMode.aiPerson) {
+        // Fast path: re-threshold cached ML Kit mask instantly on slider moves.
+        if (_aiConfidenceMask != null && _workingRgb != null) {
+          _rebuildFromCachedAiMask();
+          return;
+        }
+
+        if (_workingRgb == null) {
+          final working = await BackgroundRemoverEngine.decodeWorkingRgb(src);
+          _workingW = working.width;
+          _workingH = working.height;
+          _workingRgb = working.rgbBytes;
+        }
+
+        final aiMask = await PersonSegmentationService.segmentPersonMask(
+          width: _workingW,
+          height: _workingH,
+          rgbBytes: _workingRgb!,
+        );
+        if (!mounted) return;
+
+        if (aiMask != null) {
+          _aiConfidenceMask = aiMask;
+          _rebuildFromCachedAiMask();
+          return;
+        }
+
+        // Graceful fallback when running on desktop/web or when no person is found.
+        if (PersonSegmentationService.isSupported) {
+          Get.snackbar(
+            'No Person Detected',
+            'Switched to Smart Auto color removal. Try Tap Color or Erase brush for fine edits.',
+          );
+        }
+      }
+
       final result = await BackgroundRemoverEngine.removeBackground(
         BgRemoveRequest(
           bytes: src,
-          mode: _removalMode,
+          mode: _removalMode == BgRemovalMode.aiPerson
+              ? BgRemovalMode.autoBorder
+              : _removalMode,
           tolerance: _tolerance,
           featherRadius: _feather,
           removeInteriorGaps: _removeInteriorGaps,
@@ -239,6 +310,7 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
       setState(() {
         _cutout = result;
         _cutoutPreviewPng = preview;
+        _usedAiMask = false;
         _maskUndoStack.clear();
       });
     } catch (e) {
@@ -590,7 +662,7 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                '100% on-device & private • Includes Smart Auto, Tap-Color, Green Screen & Erase/Restore brush',
+                '100% on-device & private • AI Person detection (ML Kit) + Smart Auto, Tap-Color, Green Screen & Erase/Restore brush',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 11.5,
@@ -630,7 +702,7 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      '${c.removedPercent.round()}% removed • ${_interactionLabel()}',
+                      '${_usedAiMask ? 'AI Person • ' : ''}${c.removedPercent.round()}% removed • ${_interactionLabel()}',
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -1114,14 +1186,28 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
         const SizedBox(height: 2),
         Row(
           children: [
-            const Text('Sensitivity', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+            Text(
+              _removalMode == BgRemovalMode.aiPerson ? 'Person Fit' : 'Sensitivity',
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+            ),
             Expanded(
               child: Slider(
                 value: _tolerance,
                 min: 8,
                 max: 85,
-                onChanged: (v) => setState(() => _tolerance = v),
-                onChangeEnd: (_) => _runRemoval(),
+                onChanged: (v) {
+                  setState(() => _tolerance = v);
+                  if (_removalMode == BgRemovalMode.aiPerson &&
+                      _aiConfidenceMask != null) {
+                    _rebuildFromCachedAiMask();
+                  }
+                },
+                onChangeEnd: (_) {
+                  if (_removalMode != BgRemovalMode.aiPerson ||
+                      _aiConfidenceMask == null) {
+                    _runRemoval();
+                  }
+                },
               ),
             ),
             Text('${_tolerance.round()}', style: const TextStyle(fontSize: 11.5)),
@@ -1134,8 +1220,19 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
                 min: 0,
                 max: 4,
                 divisions: 4,
-                onChanged: (v) => setState(() => _feather = v.round()),
-                onChangeEnd: (_) => _runRemoval(),
+                onChanged: (v) {
+                  setState(() => _feather = v.round());
+                  if (_removalMode == BgRemovalMode.aiPerson &&
+                      _aiConfidenceMask != null) {
+                    _rebuildFromCachedAiMask();
+                  }
+                },
+                onChangeEnd: (_) {
+                  if (_removalMode != BgRemovalMode.aiPerson ||
+                      _aiConfidenceMask == null) {
+                    _runRemoval();
+                  }
+                },
               ),
             ),
           ],
