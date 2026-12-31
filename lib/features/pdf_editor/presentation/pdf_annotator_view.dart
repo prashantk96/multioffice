@@ -37,7 +37,14 @@ enum _EditorTool {
 /// - Per-page rotation, reorder, duplicate, delete, watermark & page numbers
 /// - Full Undo/Redo and live PDF page rendering via `printing`
 class PdfAnnotatorView extends StatefulWidget {
-  const PdfAnnotatorView({super.key});
+  final Uint8List? initialBytes;
+  final String? initialFileName;
+
+  const PdfAnnotatorView({
+    super.key,
+    this.initialBytes,
+    this.initialFileName,
+  });
 
   @override
   State<PdfAnnotatorView> createState() => _PdfAnnotatorViewState();
@@ -51,6 +58,7 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
   Uint8List? _sourcePdfBytes;
   final Map<int, Uint8List> _rasterCache = {};
   final Set<int> _rasterizing = {};
+  Map<int, List<PdfWordRun>> _pageWords = {};
 
   List<PdfEditorPage> _pages = [];
   int _currentPageIdx = 0;
@@ -69,15 +77,14 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
   Offset? _shapeDragStart;
   Offset? _shapeDragCurrent;
 
-  // Tap-on-document floating action menu state (normalized 0..1 page coordinates)
-  Offset? _tapMenuPos;
-
-  // Inline on-document text editor state (shows real edit box with cursor on the PDF)
+  // Inline on-document Word-style text editor state
   String? _editingElementId;
   final TextEditingController _inlineTextCtrl = TextEditingController();
   final FocusNode _inlineFocusNode = FocusNode();
   String _inlineOriginalText = '';
   bool _inlineIsNew = false;
+  DateTime? _lastEmptyTapAt;
+  Offset? _lastEmptyTapPos;
 
   // Global document overlays
   String _watermarkText = '';
@@ -103,6 +110,17 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialBytes != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _openBytes(
+            widget.initialFileName ?? 'Document.pdf',
+            widget.initialBytes!,
+          );
+        }
+      });
+      return;
+    }
     final args = Get.arguments;
     if (args is Map && args['file'] is FileItem) {
       _loadItem(args['file'] as FileItem);
@@ -121,6 +139,14 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
     }
   }
 
+  Map<int, List<PdfWordRun>> _safeExtractWords(Uint8List bytes) {
+    try {
+      return PdfEditorEngine.extractPositionedWords(bytes);
+    } catch (_) {
+      return {};
+    }
+  }
+
   void _openBytes(String name, Uint8List bytes) {
     final info = PdfEngine.inspect(bytes);
     if (info.isEncrypted) {
@@ -130,17 +156,20 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
       );
       return;
     }
+    final extracted = _safeExtractWords(bytes);
     setState(() {
       _fileName = name;
       _sourcePdfBytes = bytes;
       _rasterCache.clear();
       _rasterizing.clear();
+      _pageWords = extracted;
       _pages = List.generate(
         info.pageCount,
         (i) => PdfEditorPage(sourceIndex: i),
       );
       _currentPageIdx = 0;
       _selectedElementId = null;
+      _editingElementId = null;
       _undoStack.clear();
       _redoStack.clear();
     });
@@ -153,9 +182,11 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
       _sourcePdfBytes = null;
       _rasterCache.clear();
       _rasterizing.clear();
+      _pageWords = {};
       _pages = [PdfEditorPage(sourceIndex: -1, template: PdfNewPageTemplate.blank)];
       _currentPageIdx = 0;
       _selectedElementId = null;
+      _editingElementId = null;
       _undoStack.clear();
       _redoStack.clear();
     });
@@ -209,7 +240,6 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
       _currentPageIdx = _currentPageIdx.clamp(0, math.max(0, _pages.length - 1));
       _selectedElementId = null;
       _editingElementId = null;
-      _tapMenuPos = null;
     });
   }
 
@@ -222,7 +252,6 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
       _currentPageIdx = _currentPageIdx.clamp(0, math.max(0, _pages.length - 1));
       _selectedElementId = null;
       _editingElementId = null;
-      _tapMenuPos = null;
     });
   }
 
@@ -305,6 +334,108 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
     }
   }
 
+  String _fontFamilyForHint(String hint) => switch (hint) {
+        'serif' => 'PT Serif',
+        'mono' => 'JetBrains Mono',
+        _ => 'Inter',
+      };
+
+  PdfWordRun? _hitTestPdfWord(
+    Offset normPos,
+    PdfEditorPage pg,
+    double cw,
+    double ch,
+  ) {
+    if (pg.isNewPage) return null;
+    final words = _pageWords[pg.sourceIndex];
+    if (words == null || words.isEmpty) return null;
+
+    final padX = 4.0 / math.max(cw, 1.0);
+    final padY = 5.0 / math.max(ch, 1.0);
+    PdfWordRun? best;
+    var bestDist = double.infinity;
+
+    for (final w in words) {
+      if (normPos.dx >= w.x - padX &&
+          normPos.dx <= w.x + w.w + padX &&
+          normPos.dy >= w.y - padY &&
+          normPos.dy <= w.y + w.h + padY) {
+        final cx = w.x + w.w * 0.5;
+        final cy = w.y + w.h * 0.5;
+        final dx = normPos.dx - cx;
+        final dy = normPos.dy - cy;
+        final dist = dx * dx + dy * dy;
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = w;
+        }
+      }
+    }
+    return best;
+  }
+
+  int _charOffsetForTap(String text, double leftNorm, double widthNorm, double tapNormX) {
+    if (text.isEmpty) return 0;
+    final rel = ((tapNormX - leftNorm) / math.max(widthNorm, 0.001)).clamp(0.0, 1.0);
+    return (rel * text.length).round().clamp(0, text.length);
+  }
+
+  void _editPdfWord(PdfWordRun word, double tapNormX) {
+    final pg = _activePage;
+    if (pg == null) return;
+    _commitInlineEdit();
+
+    // If the user already edited this exact PDF word earlier, reopen it directly.
+    final existing = pg.elements.whereType<PdfTextElement>().where((el) {
+      return el.isWordReplacement &&
+          el.originalWord == word.text &&
+          (el.x - word.x).abs() < 0.025 &&
+          (el.y - word.y).abs() < 0.025;
+    }).firstOrNull;
+    if (existing != null) {
+      final offset = _charOffsetForTap(existing.text, existing.x, existing.w, tapNormX);
+      _startInlineEdit(existing, initialCursorOffset: offset);
+      return;
+    }
+
+    _pushUndoSnapshot();
+    final x = (word.x - 0.002).clamp(0.0, 0.96);
+    final y = (word.y - 0.001).clamp(0.0, 0.96);
+    final coverW = (word.w + 0.008).clamp(0.015, 1.0 - x);
+    final coverH = (word.h + 0.004).clamp(0.014, 0.25);
+    final cursorOffset = _charOffsetForTap(word.text, word.x, word.w, tapNormX);
+
+    final el = PdfTextElement(
+      id: 'w_${DateTime.now().microsecondsSinceEpoch}',
+      x: x,
+      y: y,
+      w: (coverW + 0.018).clamp(0.04, 1.0 - x),
+      h: coverH,
+      text: word.text,
+      fontFamily: _fontFamilyForHint(word.fontHint),
+      fontSize: (word.fontSizePt * (595.28 / math.max(pg.widthPt, 1.0)))
+          .clamp(6.0, 72.0),
+      colorHex: word.colorHex,
+      bgColorHex: 0xFFFFFFFF,
+      bold: word.bold,
+      italic: word.italic,
+      coverW: coverW,
+      coverH: coverH,
+      originalWord: word.text,
+    );
+
+    setState(() {
+      _tool = _EditorTool.select;
+      pg.elements.add(el);
+      _selectedElementId = el.id;
+    });
+    _startInlineEdit(
+      el,
+      isNew: true,
+      initialCursorOffset: cursorOffset,
+    );
+  }
+
   void _createInlineTextAt(Offset normPos, {required bool whiteOut}) {
     final pg = _activePage;
     if (pg == null) return;
@@ -330,26 +461,29 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
     );
 
     setState(() {
-      _tapMenuPos = null;
       _tool = _EditorTool.select;
       pg.elements.add(el);
       _selectedElementId = el.id;
     });
-    _startInlineEdit(el, isNew: true);
+    _startInlineEdit(el, isNew: true, initialCursorOffset: 0);
   }
 
-  void _startInlineEdit(PdfTextElement el, {bool isNew = false}) {
+  void _startInlineEdit(
+    PdfTextElement el, {
+    bool isNew = false,
+    int? initialCursorOffset,
+  }) {
     if (_editingElementId != null && _editingElementId != el.id) {
       _commitInlineEdit();
     }
     _inlineOriginalText = el.text;
     _inlineIsNew = isNew;
+    final offset = (initialCursorOffset ?? el.text.length).clamp(0, el.text.length);
     _inlineTextCtrl.value = TextEditingValue(
       text: el.text,
-      selection: TextSelection.collapsed(offset: el.text.length),
+      selection: TextSelection.collapsed(offset: offset),
     );
     setState(() {
-      _tapMenuPos = null;
       _tool = _EditorTool.select;
       _selectedElementId = el.id;
       _editingElementId = el.id;
@@ -374,7 +508,20 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
         final idx = pg.elements.indexWhere((e) => e.id == editId);
         if (idx >= 0 && pg.elements[idx] is PdfTextElement) {
           final el = pg.elements[idx] as PdfTextElement;
-          if (newText.trim().isEmpty) {
+          if (el.isWordReplacement) {
+            if (_inlineIsNew && newText == el.originalWord) {
+              // User tapped a word and exited without changing a single character.
+              pg.elements.removeAt(idx);
+              if (_selectedElementId == editId) _selectedElementId = null;
+            } else {
+              if (!_inlineIsNew && el.text != newText) {
+                _pushUndoSnapshot();
+              }
+              // Keep even empty replacement so the white-out patch erases the deleted PDF word!
+              el.text = newText;
+              if (_selectedElementId == editId) _selectedElementId = null;
+            }
+          } else if (newText.trim().isEmpty) {
             pg.elements.removeAt(idx);
             if (_selectedElementId == editId) _selectedElementId = null;
           } else {
@@ -575,8 +722,10 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
       context,
       sourceBytes: _sourcePdfBytes,
       onReplaced: (updatedBytes, count) {
+        final extracted = _safeExtractWords(updatedBytes);
         setState(() {
           _sourcePdfBytes = updatedBytes;
+          _pageWords = extracted;
           _rasterCache.clear();
           _rasterizing.clear();
         });
@@ -735,13 +884,11 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
       pg.elements.removeWhere((e) => e.id == _selectedElementId);
       _selectedElementId = null;
       _editingElementId = null;
-      _tapMenuPos = null;
     });
   }
 
   Future<void> _saveEditedPdf() async {
     _commitInlineEdit();
-    _tapMenuPos = null;
     if (_pages.isEmpty) return;
     final allowed = await AdService.confirmAndRunRewarded(
       context,
@@ -1235,19 +1382,39 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                   style: TextStyle(color: Colors.white, fontSize: 11.5),
                 ),
               )
-            else if (pg != null && pg.elements.isEmpty)
+            else
               Container(
+                height: 46,
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 color: scheme.primaryContainer.withValues(alpha: 0.35),
-                child: Text(
-                  'Tap directly on the PDF to change or add text in place, or pick a tool below.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurface,
-                  ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.edit_note_rounded,
+                      size: 16,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        (!pg!.isNewPage && (_pageWords[pg.sourceIndex]?.isNotEmpty ?? false))
+                            ? (pg.elements.isEmpty
+                                ? 'Tap any word on the PDF to edit it directly — backspace or type like Word.'
+                                : '${pg.elements.length} edit${pg.elements.length == 1 ? '' : 's'} • Tap any word to edit or double-tap blank space.')
+                            : 'Double-tap the page or tap Add Text to write directly on this page.',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
 
@@ -1600,16 +1767,34 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                           _commitInlineEdit();
                           return;
                         }
-                        if (_tapMenuPos != null) {
-                          setState(() => _tapMenuPos = null);
+                        final nx = (d.localPosition.dx / cw).clamp(0.0, 1.0);
+                        final ny = (d.localPosition.dy / ch).clamp(0.0, 1.0);
+                        final hit = rot == 0
+                            ? _hitTestPdfWord(Offset(nx, ny), pg, cw, ch)
+                            : null;
+                        if (hit != null) {
+                          _lastEmptyTapAt = null;
+                          _lastEmptyTapPos = null;
+                          _editPdfWord(hit, nx);
                           return;
                         }
-                        final nx = (d.localPosition.dx / cw).clamp(0.02, 0.98);
-                        final ny = (d.localPosition.dy / ch).clamp(0.02, 0.98);
-                        setState(() {
-                          _selectedElementId = null;
-                          _tapMenuPos = Offset(nx, ny);
-                        });
+                        final now = DateTime.now();
+                        final isDoubleTap = _lastEmptyTapAt != null &&
+                            _lastEmptyTapPos != null &&
+                            now.difference(_lastEmptyTapAt!).inMilliseconds < 380 &&
+                            (d.localPosition - _lastEmptyTapPos!).distance < 28.0;
+                        if (isDoubleTap) {
+                          _lastEmptyTapAt = null;
+                          _lastEmptyTapPos = null;
+                          _createInlineTextAt(
+                            Offset(nx.clamp(0.02, 0.96), ny.clamp(0.02, 0.96)),
+                            whiteOut: false,
+                          );
+                        } else {
+                          _lastEmptyTapAt = now;
+                          _lastEmptyTapPos = d.localPosition;
+                          setState(() => _selectedElementId = null);
+                        }
                       }
                     : null,
                 onPanStart: _tool == _EditorTool.select
@@ -1736,14 +1921,27 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                       ),
                     ),
 
+                    // Persistent opaque cover patches for in-place PDF word edits
+                    // (ensures shortened/deleted words never expose leftover original glyphs)
+                    for (final el in pg.elements)
+                      if (el is PdfTextElement && el.coverW != null)
+                        Positioned(
+                          left: el.x * cw,
+                          top: el.y * ch,
+                          width: (el.coverW! * cw).clamp(8.0, cw - el.x * cw),
+                          height: ((el.coverH ?? el.h) * ch)
+                              .clamp(8.0, ch - el.y * ch),
+                          child: IgnorePointer(
+                            child: ColoredBox(
+                              color: Color(el.bgColorHex ?? 0xFFFFFFFF),
+                            ),
+                          ),
+                        ),
+
                     // Interactive draggable/resizable overlay elements
                     for (final el in pg.elements)
                       if (el is! PdfDrawElement)
                         _buildOverlayWidget(el, cw, ch),
-
-                    // Tap-on-document floating action menu (Change Text / Add Text / Replace PDF)
-                    if (_tapMenuPos != null && _tool == _EditorTool.select)
-                      _buildTapActionMenu(_tapMenuPos!, cw, ch),
 
                     // Floating Done / Cancel pill directly in page Stack (100% hit-testable!)
                     if (_editingElementId != null && _tool == _EditorTool.select)
@@ -1797,153 +1995,16 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
     );
   }
 
-  Widget _buildTapActionMenu(Offset normPos, double cw, double ch) {
-    final px = normPos.dx * cw;
-    final py = normPos.dy * ch;
-    final menuW = math.min(cw - 12, _sourcePdfBytes != null ? 304.0 : 244.0);
-    final left =
-        (px - menuW / 2).clamp(6.0, math.max(6.0, cw - menuW - 6.0)).toDouble();
-    final showBelow = py < 56.0;
-    final top = showBelow
-        ? (py + 12.0).clamp(6.0, math.max(6.0, ch - 46.0)).toDouble()
-        : (py - 44.0).clamp(6.0, math.max(6.0, ch - 46.0)).toDouble();
-    final primary = Theme.of(context).colorScheme.primary;
-
-    return Stack(
-      children: [
-        // Exact tap-point pointer marker on the PDF page
-        Positioned(
-          left: px - 5,
-          top: py - 5,
-          child: IgnorePointer(
-            child: Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: primary,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 1.5),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.28),
-                    blurRadius: 4,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        // Floating option pill anchored right next to the tapped spot
-        Positioned(
-          left: left,
-          top: top,
-          width: menuW,
-          child: Material(
-            elevation: 8,
-            color: const Color(0xFF0F172A),
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              height: 36,
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 5,
-                    child: InkWell(
-                      borderRadius: const BorderRadius.horizontal(
-                        left: Radius.circular(12),
-                      ),
-                      onTap: () => _createInlineTextAt(normPos, whiteOut: true),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.edit_rounded, size: 13, color: Colors.white),
-                            SizedBox(width: 4),
-                            Flexible(
-                              child: MarqueeText(
-                                'Change Text',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  Container(width: 1, height: 18, color: Colors.white24),
-                  Expanded(
-                    flex: 4,
-                    child: InkWell(
-                      onTap: () => _createInlineTextAt(normPos, whiteOut: false),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.text_fields_rounded,
-                              size: 13,
-                              color: Colors.white,
-                            ),
-                            SizedBox(width: 3),
-                            Flexible(
-                              child: MarqueeText(
-                                'Add Text',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_sourcePdfBytes != null) ...[
-                    Container(width: 1, height: 18, color: Colors.white24),
-                    InkWell(
-                      onTap: () {
-                        setState(() => _tapMenuPos = null);
-                        _openEditTextSheet();
-                      },
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 7),
-                        child: Icon(
-                          Icons.find_replace_rounded,
-                          size: 15,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                  InkWell(
-                    borderRadius: const BorderRadius.horizontal(
-                      right: Radius.circular(12),
-                    ),
-                    onTap: () => setState(() => _tapMenuPos = null),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 7),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 15,
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
+  double _measureInlineTextWidth(PdfTextElement el, double cw, TextStyle style) {
+    final probe = el.text.isEmpty ? ' ' : el.text;
+    final painter = TextPainter(
+      text: TextSpan(text: probe, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final minCoverPx = (el.coverW ?? 0) * cw;
+    // Leave room for the blinking caret + small breathing room.
+    return math.max(minCoverPx, painter.width + 24.0);
   }
 
   Widget _buildInlineActionBar(PdfTextElement el, double cw, double ch) {
@@ -2020,9 +2081,10 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
         el is PdfTextElement && el.id == _editingElementId && _tool == _EditorTool.select;
     final left = el.x * cw;
     final top = el.y * ch;
-    final width = (el.w * cw).clamp(26.0, cw);
-    final height = (el.h * ch).clamp(20.0, ch);
+    var width = (el.w * cw).clamp(24.0, math.max(24.0, cw - left));
+    final height = (el.h * ch).clamp(18.0, math.max(18.0, ch - top));
     final primary = Theme.of(context).colorScheme.primary;
+    final isWordEl = el is PdfTextElement && el.isWordReplacement;
 
     Widget child;
     switch (el) {
@@ -2034,21 +2096,36 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
         };
         final textStyle = TextStyle(
           fontFamily: OfficeFonts.byLabel(el.fontFamily).flutterFamily,
-          fontSize: (el.fontSize * (cw / 595.28)).clamp(9.0, 56.0),
+          fontSize: (el.fontSize * (cw / 595.28)).clamp(7.0, 56.0),
           color: Color(el.colorHex),
           fontWeight: el.bold ? FontWeight.w700 : FontWeight.w400,
           fontStyle: el.italic ? FontStyle.italic : FontStyle.normal,
           decoration:
               el.underline ? TextDecoration.underline : TextDecoration.none,
-          height: 1.15,
+          height: 1.12,
         );
+        if (isEditing && el.isWordReplacement) {
+          final desired = _measureInlineTextWidth(el, cw, textStyle);
+          width = desired.clamp(width, math.max(width, cw - left - 2));
+        } else if (!isEditing && el.isWordReplacement) {
+          final desired = _measureInlineTextWidth(el, cw, textStyle);
+          width = math.max(
+            (el.coverW ?? 0) * cw,
+            math.min(desired, cw - left),
+          ).clamp(12.0, math.max(12.0, cw - left));
+        }
         child = Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          constraints: el.isWordReplacement
+              ? BoxConstraints(minHeight: ((el.coverH ?? el.h) * ch).clamp(14.0, ch))
+              : null,
+          padding: el.isWordReplacement
+              ? const EdgeInsets.symmetric(horizontal: 1, vertical: 0)
+              : const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           decoration: BoxDecoration(
             color: el.bgColorHex != null
                 ? Color(el.bgColorHex!)
-                : (isEditing ? Colors.white.withValues(alpha: 0.92) : null),
+                : (isEditing ? Colors.white.withValues(alpha: 0.94) : null),
             border: el.borderColorHex != null
                 ? Border.all(color: Color(el.borderColorHex!), width: 1.2)
                 : null,
@@ -2059,21 +2136,33 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                   focusNode: _inlineFocusNode,
                   autofocus: true,
                   showCursor: true,
-                  cursorWidth: 2.2,
+                  cursorWidth: 2.0,
                   cursorColor: primary,
-                  maxLines: null,
+                  maxLines: el.isWordReplacement ? 1 : null,
                   minLines: 1,
                   textAlign: align,
+                  textInputAction: el.isWordReplacement
+                      ? TextInputAction.done
+                      : TextInputAction.newline,
                   style: textStyle,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isDense: true,
                     contentPadding: EdgeInsets.zero,
                     border: InputBorder.none,
-                    hintText: 'Type text...',
-                    hintStyle: TextStyle(color: Colors.black38),
+                    hintText: el.isWordReplacement ? '' : 'Type text...',
+                    hintStyle: const TextStyle(color: Colors.black38),
                   ),
+                  onSubmitted: el.isWordReplacement ? (_) => _commitInlineEdit() : null,
                   onChanged: (v) {
                     el.text = v;
+                    if (el.isWordReplacement) {
+                      final nextW =
+                          (_measureInlineTextWidth(el, cw, textStyle) / cw)
+                              .clamp(el.coverW ?? 0.04, 1.0 - el.x);
+                      if ((nextW - el.w).abs() > 0.004) {
+                        setState(() => el.w = nextW);
+                      }
+                    }
                   },
                 )
               : Text(
@@ -2130,23 +2219,26 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
     return Positioned(
       left: left,
       top: top,
-      width: isSelected ? (width + 12).clamp(38.0, cw - left) : width,
+      width: (isSelected ? (width + 12).clamp(36.0, math.max(36.0, cw - left)) : width).toDouble(),
       height: el is PdfTextElement
           ? null
-          : (isSelected ? (height + 12).clamp(32.0, ch - top) : height),
+          : (isSelected ? (height + 12).clamp(32.0, math.max(32.0, ch - top)) : height).toDouble(),
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onTap: _tool == _EditorTool.select && !isEditing
-            ? () {
-                if (_tapMenuPos != null) {
-                  setState(() => _tapMenuPos = null);
-                }
+        onTapUp: _tool == _EditorTool.select && !isEditing
+            ? (details) {
                 if (_editingElementId != null && _editingElementId != el.id) {
                   _commitInlineEdit();
                 }
-                // Second tap on an already-selected text box opens inline cursor editor directly.
-                if (isSelected && el is PdfTextElement) {
-                  _startInlineEdit(el);
+                if (el is PdfTextElement && (isSelected || el.isWordReplacement)) {
+                  final tapNormX = el.x + (details.localPosition.dx / cw);
+                  final offset = _charOffsetForTap(
+                    el.text,
+                    el.x,
+                    math.max(el.w, width / cw),
+                    tapNormX,
+                  );
+                  _startInlineEdit(el, initialCursorOffset: offset);
                 } else {
                   setState(() => _selectedElementId = el.id);
                 }
@@ -2154,26 +2246,21 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
             : null,
         onDoubleTap: _tool == _EditorTool.select &&
                 !isEditing &&
+                !isWordEl &&
                 !(isSelected && el is PdfTextElement)
             ? () {
-                setState(() {
-                  _selectedElementId = el.id;
-                  _tapMenuPos = null;
-                });
+                setState(() => _selectedElementId = el.id);
                 _editSelectedElement();
               }
             : null,
-        onPanStart: _tool == _EditorTool.select && !isEditing
+        onPanStart: _tool == _EditorTool.select && !isEditing && !isWordEl
             ? (_) {
                 if (_editingElementId != null) _commitInlineEdit();
                 _pushUndoSnapshot();
-                setState(() {
-                  _selectedElementId = el.id;
-                  _tapMenuPos = null;
-                });
+                setState(() => _selectedElementId = el.id);
               }
             : null,
-        onPanUpdate: _tool == _EditorTool.select && !isEditing
+        onPanUpdate: _tool == _EditorTool.select && !isEditing && !isWordEl
             ? (d) {
                 setState(() {
                   el.x = (el.x + d.delta.dx / cw).clamp(0.0, 0.95);
@@ -2186,23 +2273,23 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
           children: [
             Padding(
               padding: EdgeInsets.only(
-                right: isSelected ? 12 : 0,
-                bottom: isSelected ? 12 : 0,
+                right: isSelected && !isWordEl ? 12 : (isEditing ? 2 : 0),
+                bottom: isSelected && !isWordEl ? 12 : 0,
               ),
               child: Container(
                 decoration: isSelected
                     ? BoxDecoration(
                         border: Border.all(
                           color: primary,
-                          width: isEditing ? 1.8 : 1.5,
+                          width: isEditing ? 1.5 : 1.3,
                         ),
-                        borderRadius: isEditing ? BorderRadius.circular(2) : null,
+                        borderRadius: BorderRadius.circular(2),
                       )
                     : null,
                 child: child,
               ),
             ),
-            if (isSelected)
+            if (isSelected && !isWordEl)
               Positioned(
                 right: 0,
                 bottom: 0,

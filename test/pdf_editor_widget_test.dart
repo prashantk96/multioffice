@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:office360/core/processing/pdf_editor_engine.dart';
+import 'package:office360/core/processing/pdf_engine.dart';
 import 'package:office360/core/services/file_storage_service.dart';
 import 'package:office360/core/storage/local_db_service.dart';
 import 'package:office360/features/file_manager/controllers/file_manager_controller.dart';
@@ -120,9 +122,9 @@ void main() {
   );
 
   testWidgets(
-    'tapping document shows Change Text option and opens inline edit box with cursor on page',
+    'tapping a PDF word opens pre-filled inline cursor editor like Microsoft Word (no popup menu)',
     (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
+      tester.view.physicalSize = const Size(420, 860);
       tester.view.devicePixelRatio = 1.0;
       tester.view.padding = const FakeViewPadding(bottom: 24, top: 24);
       addTearDown(() {
@@ -131,56 +133,79 @@ void main() {
         tester.view.resetPadding();
       });
 
+      final pdfBytes = await PdfEngine.textToPdf(
+        title: 'Monthly Invoice',
+        body: 'Total Contract Amount',
+      );
+      final words = PdfEditorEngine.extractPositionedWords(pdfBytes)[0]!;
+      final contractWord = words.firstWhere((w) => w.text == 'Contract');
+      final totalWord = words.firstWhere((w) => w.text == 'Total');
+
       await tester.pumpWidget(
-        const GetMaterialApp(
-          home: PdfAnnotatorView(),
+        GetMaterialApp(
+          home: PdfAnnotatorView(
+            initialBytes: pdfBytes,
+            initialFileName: 'Invoice.pdf',
+          ),
         ),
       );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('New Blank PDF'));
-      await tester.pumpAndSettle();
-
-      // Tap directly on the center of the PDF page canvas.
-      final viewer = find.byType(InteractiveViewer);
-      expect(viewer, findsOneWidget);
-      final center = tester.getCenter(viewer);
-      await tester.tapAt(center);
-      await tester.pumpAndSettle();
-
-      // Floating option pill appears directly on the document.
-      expect(find.text('Change Text'), findsOneWidget);
-      expect(find.text('Add Text'), findsWidgets); // toolbar + floating menu
-
-      // Select Change Text -> inline TextField with active cursor appears ON the page (no dialog).
-      await tester.tap(find.text('Change Text'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 300));
 
+      // Hint banner explains direct tap-on-word editing.
+      expect(find.textContaining('Tap any word on the PDF'), findsOneWidget);
+
+      // Compute exact screen coordinate of the word "Contract" inside the page canvas.
+      final aspectBox = find.byType(ClipRRect).first;
+      final pageRect = tester.getRect(aspectBox);
+      Offset wordCenter(PdfWordRun w) => Offset(
+            pageRect.left + (w.x + w.w * 0.5) * pageRect.width,
+            pageRect.top + (w.y + w.h * 0.5) * pageRect.height,
+          );
+
+      // 1. Tap directly on the word "Contract".
+      await tester.tapAt(wordCenter(contractWord));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // NO black popup menu, NO AlertDialog!
+      expect(find.text('Change Text'), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+
+      // Inline TextField opens IMMEDIATELY pre-filled with "Contract" and blinking cursor!
       final inlineField = find.byType(TextField);
       expect(inlineField, findsOneWidget);
       final tfWidget = tester.widget<TextField>(inlineField);
       expect(tfWidget.showCursor, isTrue);
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(tfWidget.controller!.text, 'Contract');
 
-      // Type directly on the PDF and tap Done.
-      await tester.enterText(inlineField, 'Updated On Page');
+      // 2. Simulate editing characters directly ("Contract" -> "Agreement") & tap Done.
+      await tester.enterText(inlineField, 'Agreement');
       await tester.tap(find.text('Done').first);
       await tester.pumpAndSettle();
 
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('Updated On Page'), findsOneWidget);
+      expect(find.text('Agreement'), findsOneWidget);
 
-      // Tap existing text (already selected) to re-open the inline cursor edit box!
-      await tester.tap(find.text('Updated On Page'));
+      // 3. Re-tap "Agreement" directly to verify instant re-editing.
+      await tester.tap(find.text('Agreement'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(find.byType(TextField), findsOneWidget);
-
-      await tester.enterText(find.byType(TextField), 'Edited Again Inline');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Agreement');
+      await tester.enterText(find.byType(TextField), 'Deal');
       await tester.tap(find.text('Done').first);
       await tester.pumpAndSettle();
-      expect(find.text('Edited Again Inline'), findsOneWidget);
+      expect(find.text('Deal'), findsOneWidget);
+
+      // 4. Tap "Total" and backspace/clear completely -> cover patch remains on page.
+      await tester.tapAt(wordCenter(totalWord));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Total');
+      await tester.enterText(find.byType(TextField), '');
+      await tester.tap(find.text('Done').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(ColoredBox), findsWidgets);
 
       expect(tester.takeException(), isNull);
     },

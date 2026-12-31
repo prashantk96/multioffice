@@ -129,6 +129,134 @@ void main() {
       expect(emptyQuery.replacementCount, 0);
       expect(emptyQuery.note, isNotNull);
     });
+
+    test('extractPositionedWords splits literal words with increasing x coordinates', () {
+      final src = _buildMinimalTextPdf('Draft Contract 2025', flate: true);
+      final map = PdfEditorEngine.extractPositionedWords(src);
+      expect(map.containsKey(0), isTrue);
+      final words = map[0]!;
+      expect(words.map((w) => w.text).toList(), ['Draft', 'Contract', '2025']);
+      expect(words[0].x, lessThan(words[1].x));
+      expect(words[1].x, lessThan(words[2].x));
+      for (final w in words) {
+        expect(w.x, inInclusiveRange(0.0, 1.0));
+        expect(w.y, inInclusiveRange(0.0, 1.0));
+        expect(w.w, greaterThan(0.005));
+        expect(w.h, greaterThan(0.01));
+        expect(w.fontSizePt, closeTo(18.0, 0.5));
+      }
+    });
+
+    test('extractPositionedWords handles TJ kerning arrays and ToUnicode CMaps', () {
+      // Build minimal PDF with TJ array: kerning -10 keeps Hello together, -280 splits World!
+      const streamStr = 'BT /F1 14 Tf 1 0 0 1 72 700 Tm [(Hel) -10 (lo) -280 (World) 5 (!)] TJ ET\n';
+      final payload = latin1.encode(streamStr);
+      final cmapStr = '''
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+1 beginbfchar
+<0001> <0048>
+<0002> <0069>
+endbfchar
+endcmap
+''';
+      final buf = BytesBuilder();
+      final offsets = <int>[0];
+      void w(String s) => buf.add(latin1.encode(s));
+      w('%PDF-1.4\n');
+      offsets.add(buf.length);
+      w('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+      offsets.add(buf.length);
+      w('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+      offsets.add(buf.length);
+      w('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 6 0 R >> >> /Contents 5 0 R >>\nendobj\n');
+      offsets.add(buf.length);
+      w('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n');
+      offsets.add(buf.length);
+      w('5 0 obj\n<< /Length ${payload.length} >>\nstream\n');
+      buf.add(payload);
+      w('\nendstream\nendobj\n');
+      offsets.add(buf.length);
+      w('6 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /Times-Italic /ToUnicode 7 0 R >>\nendobj\n');
+      offsets.add(buf.length);
+      w('7 0 obj\n<< /Length ${cmapStr.length} >>\nstream\n$cmapStr\nendstream\nendobj\n');
+      final xref = buf.length;
+      w('xref\n0 ${offsets.length}\n0000000000 65535 f \n');
+      for (var i = 1; i < offsets.length; i++) {
+        w('${offsets[i].toString().padLeft(10, '0')} 00000 n \n');
+      }
+      w('trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n');
+
+      final words = PdfEditorEngine.extractPositionedWords(buf.toBytes())[0]!;
+      expect(words.map((e) => e.text).toList(), ['Hello', 'World!']);
+      expect(words.first.bold, isTrue);
+      expect(words.first.x, lessThan(words.last.x));
+
+      // Also verify ToUnicode hex decoding works on a second PDF stream.
+      const cidStream = 'BT /F2 12 Tf 1 0 0 1 72 680 Tm <00010002> Tj ET\n';
+      final replaced = latin1.decode(buf.toBytes(), allowInvalid: true).replaceFirst(streamStr, cidStream);
+      final cidPdf = Uint8List.fromList(latin1.encode(replaced.replaceFirst('/Length ${payload.length}', '/Length ${cidStream.length}')));
+      final cidWords = PdfEditorEngine.extractPositionedWords(cidPdf)[0]!;
+      expect(cidWords.map((e) => e.text).toList(), ['Hi']);
+      expect(cidWords.first.italic, isTrue);
+      expect(cidWords.first.fontHint, 'serif');
+    });
+
+    test('extractPositionedWords reads real words from PdfEngine.textToPdf', () async {
+      final generated = await PdfEngine.textToPdf(
+        title: 'Monthly Invoice',
+        body: 'Total Contract Amount',
+      );
+      final map = PdfEditorEngine.extractPositionedWords(generated);
+      final words = map[0] ?? const [];
+      final texts = words.map((w) => w.text).toList();
+      expect(texts, contains('Monthly'));
+      expect(texts, contains('Invoice'));
+      expect(texts, contains('Contract'));
+      expect(texts, contains('Amount'));
+    });
+
+    test('exportEditedPdf supports shortened and deleted word replacements with coverW', () async {
+      final bg = _makeSolidPng(200, 200, 255, 255, 255);
+      final exported = await PdfEditorEngine.exportEditedPdf(
+        sourcePdfBytes: _buildMinimalTextPdf('September Draft'),
+        rasterizedSourcePages: {0: bg},
+        pages: [
+          PdfEditorPage(
+            sourceIndex: 0,
+            elements: [
+              PdfTextElement(
+                id: 'w1',
+                x: 0.1,
+                y: 0.1,
+                w: 0.08,
+                h: 0.03,
+                coverW: 0.22,
+                coverH: 0.035,
+                originalWord: 'September',
+                text: 'Sep',
+                bgColorHex: 0xFFFFFFFF,
+              ),
+              PdfTextElement(
+                id: 'w2',
+                x: 0.4,
+                y: 0.1,
+                w: 0.12,
+                h: 0.03,
+                coverW: 0.12,
+                coverH: 0.035,
+                originalWord: 'Draft',
+                text: '',
+                bgColorHex: 0xFFFFFFFF,
+              ),
+            ],
+          ),
+        ],
+      );
+      expect(PdfEngine.inspect(exported).pageCount, 1);
+      expect(exported.length, greaterThan(500));
+    });
   });
 
   group('PdfEditorEngine exportEditedPdf', () {
