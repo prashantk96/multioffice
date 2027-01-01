@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/constants/office_fonts.dart';
 import '../../../core/processing/pdf_editor_engine.dart';
+import '../../../core/widgets/eager_draw_recognizer.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/labeled_tool_button.dart';
 import '../../../core/widgets/marquee_text.dart';
@@ -45,11 +46,13 @@ abstract final class PdfEditorDialogs {
     final strokes = <List<Offset>>[];
     List<Offset>? current;
     var inkColor = const Color(0xFF1E3A8A);
+    var isDrawing = false;
 
     return showDialog<Uint8List>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
+          scrollable: false,
           title: const Text('Draw Signature'),
           content: SizedBox(
             width: 320,
@@ -92,28 +95,60 @@ abstract final class PdfEditorDialogs {
                 ),
                 const SizedBox(height: 8),
                 Container(
+                  key: const ValueKey('pdf_quick_sig_pad'),
                   height: 160,
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade400),
+                    border: Border.all(
+                      color: isDrawing ? const Color(0xFF1E3A8A) : Colors.grey.shade400,
+                      width: isDrawing ? 1.8 : 1.0,
+                    ),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: GestureDetector(
-                      onPanStart: (d) => setDlg(() {
-                        current = [d.localPosition];
-                        strokes.add(current!);
-                      }),
-                      onPanUpdate: (d) => setDlg(() {
-                        current?.add(d.localPosition);
-                      }),
-                      onPanEnd: (_) => current = null,
-                      child: CustomPaint(
-                        painter: _SignaturePadPainter(strokes, inkColor),
-                        child: const SizedBox.expand(),
-                      ),
+                    child: LayoutBuilder(
+                      builder: (ctx, box) {
+                        Offset clampPt(Offset p) => Offset(
+                              p.dx.clamp(0.0, box.maxWidth),
+                              p.dy.clamp(0.0, box.maxHeight),
+                            );
+                        return RawGestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          gestures: {
+                            EagerDrawGestureRecognizer:
+                                GestureRecognizerFactoryWithHandlers<
+                                    EagerDrawGestureRecognizer>(
+                              () => EagerDrawGestureRecognizer(),
+                              (instance) {
+                                instance.onStart = (pos) {
+                                  setDlg(() {
+                                    isDrawing = true;
+                                    current = [clampPt(pos)];
+                                    strokes.add(current!);
+                                  });
+                                };
+                                instance.onUpdate = (pos) {
+                                  setDlg(() {
+                                    current?.add(clampPt(pos));
+                                  });
+                                };
+                                instance.onEnd = () {
+                                  setDlg(() {
+                                    isDrawing = false;
+                                    current = null;
+                                  });
+                                };
+                              },
+                            ),
+                          },
+                          child: CustomPaint(
+                            painter: _SignaturePadPainter(strokes, inkColor),
+                            child: const SizedBox.expand(),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -139,8 +174,17 @@ abstract final class PdfEditorDialogs {
                         ..strokeCap = StrokeCap.round
                         ..strokeJoin = StrokeJoin.round
                         ..style = PaintingStyle.stroke;
+                      final dotPaint = Paint()..color = inkColor;
                       for (final stroke in strokes) {
-                        if (stroke.length < 2) continue;
+                        if (stroke.isEmpty) continue;
+                        if (stroke.length == 1) {
+                          canvas.drawCircle(
+                            Offset(stroke.first.dx * 2, stroke.first.dy * 2),
+                            3.0,
+                            dotPaint,
+                          );
+                          continue;
+                        }
                         final path = Path()
                           ..moveTo(stroke.first.dx * 2, stroke.first.dy * 2);
                         for (var i = 1; i < stroke.length; i++) {
@@ -855,8 +899,13 @@ class _SignaturePadPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
+    final dotPaint = Paint()..color = color;
     for (final s in strokes) {
-      if (s.length < 2) continue;
+      if (s.isEmpty) continue;
+      if (s.length == 1) {
+        canvas.drawCircle(s.first, 1.5, dotPaint);
+        continue;
+      }
       final path = Path()..moveTo(s.first.dx, s.first.dy);
       for (var i = 1; i < s.length; i++) {
         path.lineTo(s[i].dx, s[i].dy);

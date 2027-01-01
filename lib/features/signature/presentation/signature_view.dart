@@ -11,6 +11,7 @@ import '../../../core/constants/office_fonts.dart';
 import '../../../core/models/file_item.dart';
 import '../../../core/services/ad_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/eager_draw_recognizer.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 import '../../../core/widgets/marquee_text.dart';
@@ -34,6 +35,7 @@ class _SignatureViewState extends State<SignatureView>
   // Draw canvas
   final List<List<Offset>> _strokes = [];
   List<Offset>? _activeStroke;
+  bool _isDrawing = false;
   Color _inkColor = const Color(0xFF1E3A8A);
   double _strokeWidth = 3.2;
 
@@ -73,9 +75,18 @@ class _SignatureViewState extends State<SignatureView>
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
+    final dotPaint = Paint()..color = _inkColor;
 
     for (final stroke in _strokes) {
-      if (stroke.length < 2) continue;
+      if (stroke.isEmpty) continue;
+      if (stroke.length == 1) {
+        canvas.drawCircle(
+          Offset(stroke.first.dx * 2, stroke.first.dy * 2),
+          _strokeWidth * 1.1,
+          dotPaint,
+        );
+        continue;
+      }
       final path = Path()..moveTo(stroke.first.dx * 2, stroke.first.dy * 2);
       for (var i = 1; i < stroke.length; i++) {
         path.lineTo(stroke[i].dx * 2, stroke[i].dy * 2);
@@ -298,6 +309,7 @@ class _SignatureViewState extends State<SignatureView>
           Expanded(
             child: TabBarView(
               controller: _tabController,
+              physics: const NeverScrollableScrollPhysics(),
               children: [
                 _buildDrawTab(),
                 _buildTypeTab(),
@@ -355,36 +367,88 @@ class _SignatureViewState extends State<SignatureView>
     ];
 
     return ListView(
+      physics: _isDrawing
+          ? const NeverScrollableScrollPhysics()
+          : const ClampingScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         Container(
+          key: const ValueKey('signature_draw_pad'),
           height: 180,
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.grey.shade400),
+            border: Border.all(
+              color: _isDrawing
+                  ? Theme.of(context).colorScheme.primary
+                  : Colors.grey.shade400,
+              width: _isDrawing ? 1.8 : 1.0,
+            ),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: GestureDetector(
-              onPanStart: (d) {
-                setState(() {
-                  _activeStroke = [d.localPosition];
-                  _strokes.add(_activeStroke!);
-                });
+            child: LayoutBuilder(
+              builder: (ctx, box) {
+                Offset clampPt(Offset p) => Offset(
+                      p.dx.clamp(0.0, box.maxWidth),
+                      p.dy.clamp(0.0, box.maxHeight),
+                    );
+                return RawGestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  gestures: {
+                    EagerDrawGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                            EagerDrawGestureRecognizer>(
+                      () => EagerDrawGestureRecognizer(),
+                      (instance) {
+                        instance
+                          ..onStart = (pos) {
+                            setState(() {
+                              _isDrawing = true;
+                              _activeStroke = [clampPt(pos)];
+                              _strokes.add(_activeStroke!);
+                            });
+                          }
+                          ..onUpdate = (pos) {
+                            setState(() => _activeStroke?.add(clampPt(pos)));
+                          }
+                          ..onEnd = () {
+                            setState(() {
+                              _isDrawing = false;
+                              _activeStroke = null;
+                            });
+                          };
+                      },
+                    ),
+                  },
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (_strokes.isEmpty)
+                        IgnorePointer(
+                          child: Center(
+                            child: Text(
+                              'Sign here',
+                              style: TextStyle(
+                                color: Colors.grey.shade400,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      CustomPaint(
+                        painter: _SigCanvasPainter(
+                          strokes: _strokes,
+                          color: _inkColor,
+                          strokeWidth: _strokeWidth,
+                        ),
+                        size: Size.infinite,
+                      ),
+                    ],
+                  ),
+                );
               },
-              onPanUpdate: (d) {
-                setState(() => _activeStroke?.add(d.localPosition));
-              },
-              onPanEnd: (_) => _activeStroke = null,
-              child: CustomPaint(
-                painter: _SigCanvasPainter(
-                  strokes: _strokes,
-                  color: _inkColor,
-                  strokeWidth: _strokeWidth,
-                ),
-                size: Size.infinite,
-              ),
             ),
           ),
         ),
@@ -393,12 +457,13 @@ class _SignatureViewState extends State<SignatureView>
           children: [
             ...inks.map(
               (c) => Padding(
-                padding: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.only(right: 6),
                 child: InkWell(
+                  customBorder: const CircleBorder(),
                   onTap: () => setState(() => _inkColor = c),
                   child: Container(
-                    width: 28,
-                    height: 28,
+                    width: 26,
+                    height: 26,
                     decoration: BoxDecoration(
                       color: c,
                       shape: BoxShape.circle,
@@ -412,18 +477,28 @@ class _SignatureViewState extends State<SignatureView>
             ),
             const Spacer(),
             TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 34),
+              ),
               onPressed: _strokes.isEmpty
                   ? null
                   : () => setState(() => _strokes.removeLast()),
-              icon: const Icon(Icons.undo_rounded, size: 18),
-              label: const Text('Undo'),
+              icon: const Icon(Icons.undo_rounded, size: 17),
+              label: const Text('Undo', style: TextStyle(fontSize: 12.5)),
             ),
             TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 34),
+              ),
               onPressed: _strokes.isEmpty
                   ? null
                   : () => setState(() => _strokes.clear()),
-              icon: const Icon(Icons.clear_rounded, size: 18),
-              label: const Text('Clear'),
+              icon: const Icon(Icons.clear_rounded, size: 17),
+              label: const Text('Clear', style: TextStyle(fontSize: 12.5)),
             ),
           ],
         ),
@@ -584,8 +659,14 @@ class _SigCanvasPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
 
+    final dotPaint = Paint()..color = color;
+
     for (final stroke in strokes) {
-      if (stroke.length < 2) continue;
+      if (stroke.isEmpty) continue;
+      if (stroke.length == 1) {
+        canvas.drawCircle(stroke.first, strokeWidth / 2, dotPaint);
+        continue;
+      }
       final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
       for (var i = 1; i < stroke.length; i++) {
         path.lineTo(stroke[i].dx, stroke[i].dy);
