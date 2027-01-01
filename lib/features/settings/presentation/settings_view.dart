@@ -6,6 +6,7 @@ import '../../../core/constants/office_fonts.dart';
 import '../../../core/services/ad_service.dart';
 import '../../../core/services/custom_font_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/default_app_prompt.dart';
 import '../../../core/widgets/font_picker_sheet.dart';
 import '../../../core/widgets/section_header.dart';
 import '../controllers/settings_controller.dart';
@@ -296,6 +297,23 @@ class SettingsView extends StatelessWidget {
                   ),
                 );
               },
+            ),
+            const SizedBox(height: 18),
+
+            const SectionHeader(title: 'Default App & Open With'),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.open_in_new_rounded),
+                title: const Text('Set Office360 as Default'),
+                subtitle: const Text(
+                  'Open PDF, Word, Excel, Images, ZIP & text files directly in Office360',
+                ),
+                trailing: FilledButton.tonal(
+                  onPressed: () => DefaultAppPrompt.show(context),
+                  child: const Text('Set Up'),
+                ),
+                onTap: () => DefaultAppPrompt.show(context),
+              ),
             ),
             const SizedBox(height: 18),
 

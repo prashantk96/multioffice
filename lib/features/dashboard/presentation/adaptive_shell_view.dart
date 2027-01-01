@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../core/widgets/create_action_sheet.dart';
+import '../../../core/widgets/default_app_prompt.dart';
 import '../../file_manager/presentation/file_manager_view.dart';
 import '../../settings/presentation/settings_view.dart';
 import 'dashboard_view.dart';
@@ -18,6 +19,16 @@ class AdaptiveShellView extends StatefulWidget {
 class _AdaptiveShellViewState extends State<AdaptiveShellView> {
   // Logical tabs: 0=Home, 1=Files, 2=Tools, 3=Settings (Create opens sheet).
   int _pageIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        DefaultAppPrompt.maybeShowOnce(context);
+      }
+    });
+  }
 
   void _onNavSelected(int navIndex) {
     if (navIndex == 2) {

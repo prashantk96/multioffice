@@ -15,6 +15,8 @@ import '../../../core/storage/local_db_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../file_manager/controllers/file_manager_controller.dart';
 import '../../../core/widgets/marquee_text.dart';
+import '../domain/qr_payload_parser.dart';
+import 'qr_scanner_view.dart';
 
 enum QrType {
   url('Website'),
@@ -30,10 +32,12 @@ enum QrType {
   const QrType(this.label);
 }
 
-/// QR Code & Barcode generator with custom colors, PNG/SVG/PDF export,
-/// persistent history, and user-confirmed link/UPI actions.
+/// QR Code & Barcode Scanner + Generator with custom colors, PNG/SVG/PDF
+/// export, persistent history, and user-confirmed link/UPI actions.
 class QrBarcodeView extends StatefulWidget {
-  const QrBarcodeView({super.key});
+  final int initialTab;
+
+  const QrBarcodeView({super.key, this.initialTab = 0});
 
   @override
   State<QrBarcodeView> createState() => _QrBarcodeViewState();
@@ -45,6 +49,7 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
   final _db = Get.find<LocalDbService>();
   final _filesCtrl = Get.find<FileManagerController>();
   final _uuid = const Uuid();
+  int _activeTab = 0;
 
   QrType _type = QrType.url;
   final _field1 = TextEditingController(text: 'https://office360.local');
@@ -62,7 +67,19 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    final args = Get.arguments;
+    final argTab = (args is Map && args['tab'] is int) ? args['tab'] as int : widget.initialTab;
+    _activeTab = argTab.clamp(0, 3);
+    _tabController = TabController(
+      length: 4,
+      initialIndex: _activeTab,
+      vsync: this,
+    );
+    _tabController.addListener(() {
+      if (_activeTab != _tabController.index && mounted) {
+        setState(() => _activeTab = _tabController.index);
+      }
+    });
     _loadHistory();
   }
 
@@ -78,6 +95,20 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
 
   void _loadHistory() {
     setState(() => _history = _db.getQrHistory());
+  }
+
+  Future<void> _recordScanned(ParsedQrPayload parsed) async {
+    await _db.addQrHistory(
+      QrHistoryItem(
+        id: _uuid.v4(),
+        type: parsed.historyType,
+        label: parsed.title,
+        payload: parsed.raw,
+        isGenerated: false,
+        createdAt: DateTime.now(),
+      ),
+    );
+    if (mounted) _loadHistory();
   }
 
   String _buildPayload() {
@@ -233,10 +264,11 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('QR & Barcode Tools'),
+        title: const MarqueeText('QR & Barcode Tools'),
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
+            Tab(icon: Icon(Icons.qr_code_scanner_rounded), text: 'Scan'),
             Tab(icon: Icon(Icons.qr_code_2_rounded), text: 'QR Maker'),
             Tab(icon: Icon(Icons.view_week_rounded), text: 'Barcode'),
             Tab(icon: Icon(Icons.history_rounded), text: 'History'),
@@ -248,6 +280,10 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
         child: TabBarView(
           controller: _tabController,
           children: [
+            QrScannerView(
+              isActive: _activeTab == 0,
+              onScanned: _recordScanned,
+            ),
             _buildQrTab(),
             _buildBarcodeTab(),
             _buildHistoryTab(),
@@ -486,7 +522,7 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
   Widget _buildHistoryTab() {
     if (_history.isEmpty) {
       return const Center(
-        child: Text('Generated QR codes and barcodes will appear here.'),
+        child: Text('Scanned and generated QR codes / barcodes will appear here.'),
       );
     }
     return ListView.builder(
@@ -494,6 +530,10 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
       itemCount: _history.length,
       itemBuilder: (_, i) {
         final item = _history[i];
+        final parsed = QrPayloadParser.parse(
+          item.payload,
+          isBarcode: item.type == 'barcode',
+        );
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Card(
@@ -502,7 +542,9 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
                 child: Icon(
                   item.type == 'barcode'
                       ? Icons.view_week_rounded
-                      : Icons.qr_code_2_rounded,
+                      : (item.isGenerated
+                          ? Icons.qr_code_2_rounded
+                          : Icons.qr_code_scanner_rounded),
                 ),
               ),
               title: MarqueeText(
@@ -510,12 +552,20 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               subtitle: Text(
-                '${item.type.toUpperCase()} • ${Formatters.relativeDate(item.createdAt)}',
+                '${item.isGenerated ? 'CREATED' : 'SCANNED'} • ${item.type.toUpperCase()} • ${Formatters.relativeDate(item.createdAt)}',
               ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (parsed.isLaunchable)
+                    IconButton(
+                      tooltip: 'Open',
+                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                      onPressed: () =>
+                          ShareService.confirmAndLaunchUri(context, item.payload),
+                    ),
                   IconButton(
+                    tooltip: 'Copy',
                     icon: const Icon(Icons.copy_rounded, size: 18),
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: item.payload));
@@ -523,6 +573,7 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
                     },
                   ),
                   IconButton(
+                    tooltip: 'Delete',
                     icon: const Icon(Icons.delete_outline_rounded, size: 18),
                     onPressed: () async {
                       await _db.deleteQrHistory(item.id);

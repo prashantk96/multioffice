@@ -34,6 +34,19 @@ class OpenWithPayload {
   }
 }
 
+/// Human-readable summary of a file group handled by Office360.
+class DefaultAppCategory {
+  final String toolName;
+  final String extensions;
+  final int colorHex;
+
+  const DefaultAppCategory({
+    required this.toolName,
+    required this.extensions,
+    required this.colorHex,
+  });
+}
+
 /// Bridges Android (`ACTION_VIEW` / `ACTION_SEND`) and iOS (`openURL`) file
 /// launches into Office360's offline workspace and routes straight into the
 /// matching editor/viewer.
@@ -43,10 +56,59 @@ abstract final class OpenWithService {
   static const EventChannel _eventChannel =
       EventChannel('com.office360/open_with_events');
 
+  /// Single source of truth for all file types registered in AndroidManifest /
+  /// handled by [resolveRouteForFile].
+  static const List<DefaultAppCategory> supportedCategories = [
+    DefaultAppCategory(
+      toolName: 'PDF Reader & Editor',
+      extensions: 'PDF',
+      colorHex: 0xFFDC2626,
+    ),
+    DefaultAppCategory(
+      toolName: 'Word Document Editor',
+      extensions: 'DOCX, RTF, TXT, MD, HTML',
+      colorHex: 0xFF2563EB,
+    ),
+    DefaultAppCategory(
+      toolName: 'Spreadsheet Editor',
+      extensions: 'XLSX, XLSM, CSV, TSV',
+      colorHex: 0xFF16A34A,
+    ),
+    DefaultAppCategory(
+      toolName: 'Image Tools & BG Remover',
+      extensions: 'JPG, PNG, WebP, BMP, TIFF, HEIC',
+      colorHex: 0xFF7C3AED,
+    ),
+    DefaultAppCategory(
+      toolName: 'ZIP & Archive Tools',
+      extensions: 'ZIP, TAR, GZ, TGZ',
+      colorHex: 0xFFCA8A04,
+    ),
+    DefaultAppCategory(
+      toolName: 'Text Utilities',
+      extensions: 'JSON, XML, LOG',
+      colorHex: 0xFFEA580C,
+    ),
+  ];
+
   static StreamSubscription<dynamic>? _subscription;
   static bool _initialized = false;
   static bool _handling = false;
   static String? _lastHandledKey;
+
+  /// Opens Android's "Open by default" settings page for Office360 (falling
+  /// back to App Info). Returns `true` if the system screen launched.
+  static Future<bool> openDefaultAppSettings() async {
+    if (kIsWeb || !Platform.isAndroid) return false;
+    try {
+      final ok =
+          await _methodChannel.invokeMethod<bool>('openDefaultAppSettings');
+      return ok ?? false;
+    } catch (e) {
+      debugPrint('OpenWithService settings launch warning: $e');
+      return false;
+    }
+  }
 
   /// Pure-Dart resolver mapping a file name (extension-first) and optional
   /// MIME type to the best Office360 route. Returns `null` if unsupported.

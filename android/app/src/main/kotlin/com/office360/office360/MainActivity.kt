@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -32,6 +33,9 @@ class MainActivity : FlutterActivity() {
                         val file = pendingFile
                         pendingFile = null
                         result.success(file)
+                    }
+                    "openDefaultAppSettings" -> {
+                        result.success(openDefaultAppSettings())
                     }
                     else -> result.notImplemented()
                 }
@@ -194,5 +198,31 @@ class MainActivity : FlutterActivity() {
             .replace("..", "_")
             .trim()
         return if (cleaned.isEmpty()) "document" else cleaned
+    }
+
+    private fun openDefaultAppSettings(): Boolean {
+        val pkgUri = Uri.parse("package:$packageName")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val intent = Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, pkgUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (intent.resolveActivity(packageManager) != null) {
+                    startActivity(intent)
+                    return true
+                }
+            } catch (_: Exception) {
+                // Fall back to standard App Info screen below.
+            }
+        }
+        return try {
+            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(fallback)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 }

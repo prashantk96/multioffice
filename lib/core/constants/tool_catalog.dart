@@ -85,6 +85,17 @@ abstract final class ToolCatalog {
       route: AppRoutes.documentScanner,
       keywords: ['scan', 'document', 'receipt', 'id card', 'crop', 'filter'],
     ),
+    ToolItem(
+      id: 'qr_scanner',
+      title: 'QR & Barcode Scanner',
+      subtitle: 'Scan Website, UPI, Wi-Fi, Contact & Barcodes',
+      icon: Icons.qr_code_scanner_rounded,
+      color: AppColors.wordBlue,
+      category: ToolCategory.scan,
+      route: AppRoutes.qrBarcode,
+      arguments: {'tab': 0},
+      keywords: ['qr', 'scan', 'scanner', 'barcode', 'upi', 'wifi', 'camera'],
+    ),
 
     // Image Tools
     ToolItem(
@@ -135,13 +146,14 @@ abstract final class ToolCatalog {
     // QR & Barcode
     ToolItem(
       id: 'qr_tools',
-      title: 'QR & Barcode',
+      title: 'QR & Barcode Maker',
       subtitle: 'Generate URL, Wi-Fi, UPI, Contact & Code128',
       icon: Icons.qr_code_2_rounded,
       color: AppColors.wordBlue,
       category: ToolCategory.utilities,
       route: AppRoutes.qrBarcode,
-      keywords: ['qr', 'barcode', 'upi', 'wifi', 'vcard', 'scanner'],
+      arguments: {'tab': 1},
+      keywords: ['qr', 'barcode', 'upi', 'wifi', 'vcard', 'generator', 'maker'],
     ),
 
     // Archives
