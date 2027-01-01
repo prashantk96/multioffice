@@ -175,65 +175,68 @@ class _FileConverterViewState extends State<FileConverterView> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Document Converter')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.info_outline_rounded, color: Colors.blue),
-              title: Text('100% Offline Pure-Dart Conversions'),
-              subtitle: Text(
-                'Complex layouts (floating shapes, SmartArt, macros, PDF→DOCX reflow) require native/server engines. Outputs save to the Converted folder.',
-                style: TextStyle(fontSize: 12),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Select Conversion',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: ConversionKind.values
-                .map(
-                  (k) => ChoiceChip(
-                    label: Text(k.label),
-                    selected: _kind == k,
-                    onSelected: (_) => setState(() => _kind = k),
-                  ),
-                )
-                .toList(),
-          ),
-          const SizedBox(height: 20),
-          if (_busy) ...[
-            LinearProgressIndicator(value: _progress > 0 ? _progress : null),
-            const SizedBox(height: 10),
-          ],
-          FilledButton.icon(
-            onPressed: _busy ? null : _pickAndConvert,
-            icon: const Icon(Icons.swap_horiz_rounded),
-            label: Text('Pick Files & Convert (${_kind.label})'),
-          ),
-          if (_results.isNotEmpty) ...[
-            const SizedBox(height: 18),
-            const Text(
-              'Converted Outputs',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            ..._results.map(
-              (r) => Card(
-                child: ListTile(
-                  leading: const Icon(Icons.check_circle_rounded, color: Colors.green),
-                  title: Text(r),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.info_outline_rounded, color: Colors.blue),
+                title: Text('100% Offline Pure-Dart Conversions'),
+                subtitle: Text(
+                  'Complex layouts (floating shapes, SmartArt, macros, PDF→DOCX reflow) require native/server engines. Outputs save to the Converted folder.',
+                  style: TextStyle(fontSize: 12),
                 ),
               ),
             ),
+            const SizedBox(height: 16),
+            const Text(
+              'Select Conversion',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: ConversionKind.values
+                  .map(
+                    (k) => ChoiceChip(
+                      label: Text(k.label),
+                      selected: _kind == k,
+                      onSelected: (_) => setState(() => _kind = k),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 20),
+            if (_busy) ...[
+              LinearProgressIndicator(value: _progress > 0 ? _progress : null),
+              const SizedBox(height: 10),
+            ],
+            FilledButton.icon(
+              onPressed: _busy ? null : _pickAndConvert,
+              icon: const Icon(Icons.swap_horiz_rounded),
+              label: Text('Pick Files & Convert (${_kind.label})'),
+            ),
+            if (_results.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              const Text(
+                'Converted Outputs',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              ..._results.map(
+                (r) => Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.check_circle_rounded, color: Colors.green),
+                    title: Text(r),
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

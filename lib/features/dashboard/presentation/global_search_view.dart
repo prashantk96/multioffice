@@ -66,70 +66,73 @@ class _GlobalSearchViewState extends State<GlobalSearchView> {
           ),
         ),
       ),
-      body: matchingTools.isEmpty && matchingFiles.isEmpty
-          ? EmptyStateView(
-              icon: Icons.search_off_rounded,
-              title: 'no_results'.tr,
-              subtitle: 'Try searching by tool name (e.g. PDF, QR, EMI) or file extension.',
-            )
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (matchingTools.isNotEmpty) ...[
-                  SectionHeader(title: 'Tools (${matchingTools.length})'),
-                  ...matchingTools.map(
-                    (tool) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Card(
-                        child: ListTile(
-                          leading: Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: tool.color.withValues(alpha: 0.13),
-                              borderRadius: BorderRadius.circular(12),
+      body: SafeArea(
+        top: false,
+        child: matchingTools.isEmpty && matchingFiles.isEmpty
+            ? EmptyStateView(
+                icon: Icons.search_off_rounded,
+                title: 'no_results'.tr,
+                subtitle: 'Try searching by tool name (e.g. PDF, QR, EMI) or file extension.',
+              )
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (matchingTools.isNotEmpty) ...[
+                    SectionHeader(title: 'Tools (${matchingTools.length})'),
+                    ...matchingTools.map(
+                      (tool) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Card(
+                          child: ListTile(
+                            leading: Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: tool.color.withValues(alpha: 0.13),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(tool.icon, color: tool.color),
                             ),
-                            child: Icon(tool.icon, color: tool.color),
-                          ),
-                          title: Text(
-                            tool.title,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          subtitle: Text(tool.subtitle),
-                          trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 15),
-                          onTap: () => Get.toNamed(
-                            tool.route,
-                            arguments: tool.arguments,
+                            title: Text(
+                              tool.title,
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(tool.subtitle),
+                            trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 15),
+                            onTap: () => Get.toNamed(
+                              tool.route,
+                              arguments: tool.arguments,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                if (matchingFiles.isNotEmpty) ...[
-                  SectionHeader(title: 'Files (${matchingFiles.length})'),
-                  ...matchingFiles.map(
-                    (f) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Card(
-                        child: ListTile(
-                          leading: FileTypeBadge(extension: f.extension),
-                          title: MarqueeText(
-                            f.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+                    const SizedBox(height: 16),
+                  ],
+                  if (matchingFiles.isNotEmpty) ...[
+                    SectionHeader(title: 'Files (${matchingFiles.length})'),
+                    ...matchingFiles.map(
+                      (f) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Card(
+                          child: ListTile(
+                            leading: FileTypeBadge(extension: f.extension),
+                            title: MarqueeText(
+                              f.name,
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              '${f.folder.isEmpty ? 'Root' : f.folder} • ${Formatters.fileSize(f.sizeBytes)}',
+                            ),
+                            onTap: () => filesCtrl.openFile(f),
                           ),
-                          subtitle: Text(
-                            '${f.folder.isEmpty ? 'Root' : f.folder} • ${Formatters.fileSize(f.sizeBytes)}',
-                          ),
-                          onTap: () => filesCtrl.openFile(f),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
+              ),
+      ),
     );
   }
 }

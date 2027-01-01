@@ -84,71 +84,74 @@ class _OcrViewState extends State<OcrView> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.document_scanner_rounded, color: Colors.indigo),
-              title: const Text('On-Device OCR Adapter (EN / HI / MR)'),
-              subtitle: const Text(
-                'Live camera/image ML Kit recognition (Latin & Devanagari scripts) is packaged in Android/iOS native builds. Use this editor to clean, edit, and export extracted text offline on all platforms.',
-                style: TextStyle(fontSize: 12),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.document_scanner_rounded, color: Colors.indigo),
+                title: const Text('On-Device OCR Adapter (EN / HI / MR)'),
+                subtitle: const Text(
+                  'Live camera/image ML Kit recognition (Latin & Devanagari scripts) is packaged in Android/iOS native builds. Use this editor to clean, edit, and export extracted text offline on all platforms.',
+                  style: TextStyle(fontSize: 12),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: ['English', 'Hindi (हिन्दी)', 'Marathi (मराठी)']
-                .map(
-                  (lang) => ChoiceChip(
-                    label: Text(lang),
-                    selected: _language == lang,
-                    onSelected: (_) => setState(() => _language = lang),
-                  ),
-                )
-                .toList(),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _textCtrl,
-            minLines: 8,
-            maxLines: 16,
-            decoration: const InputDecoration(
-              hintText: 'Paste recognized text here to clean & export...',
-              alignLabelWithHint: true,
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: ['English', 'Hindi (हिन्दी)', 'Marathi (मराठी)']
+                  .map(
+                    (lang) => ChoiceChip(
+                      label: Text(lang),
+                      selected: _language == lang,
+                      onSelected: (_) => setState(() => _language = lang),
+                    ),
+                  )
+                  .toList(),
             ),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _cleanParagraphs,
-                icon: const Icon(Icons.cleaning_services_rounded, size: 18),
-                label: const Text('Clean Paragraphs'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _textCtrl,
+              minLines: 8,
+              maxLines: 16,
+              decoration: const InputDecoration(
+                hintText: 'Paste recognized text here to clean & export...',
+                alignLabelWithHint: true,
               ),
-              FilledButton.tonalIcon(
-                onPressed: () => _export('txt'),
-                icon: const Icon(Icons.text_snippet_rounded, size: 18),
-                label: const Text('Export TXT'),
-              ),
-              FilledButton.tonalIcon(
-                onPressed: () => _export('docx'),
-                icon: const Icon(Icons.description_rounded, size: 18),
-                label: const Text('Export DOCX'),
-              ),
-              FilledButton.icon(
-                onPressed: () => _export('pdf'),
-                icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                label: const Text('Export PDF'),
-              ),
-            ],
-          ),
-        ],
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _cleanParagraphs,
+                  icon: const Icon(Icons.cleaning_services_rounded, size: 18),
+                  label: const Text('Clean Paragraphs'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => _export('txt'),
+                  icon: const Icon(Icons.text_snippet_rounded, size: 18),
+                  label: const Text('Export TXT'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => _export('docx'),
+                  icon: const Icon(Icons.description_rounded, size: 18),
+                  label: const Text('Export DOCX'),
+                ),
+                FilledButton.icon(
+                  onPressed: () => _export('pdf'),
+                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                  label: const Text('Export PDF'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

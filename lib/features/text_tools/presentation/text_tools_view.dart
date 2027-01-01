@@ -93,20 +93,21 @@ class _TextToolsViewState extends State<TextToolsView> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
         children: [
           // Stats bar
           Card(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  _stat('Words', '$words'),
-                  _stat('Chars', '${text.length}'),
-                  _stat('Sentences', '$sentences'),
-                  _stat('Read Time', '${readMins}m'),
+                  Expanded(child: _stat('Words', '$words')),
+                  Expanded(child: _stat('Chars', '${text.length}')),
+                  Expanded(child: _stat('Sentences', '$sentences')),
+                  Expanded(child: _stat('Read Time', '${readMins}m')),
                 ],
               ),
             ),
@@ -269,6 +270,7 @@ class _TextToolsViewState extends State<TextToolsView> {
             ),
           ),
         ],
+        ),
       ),
     );
   }

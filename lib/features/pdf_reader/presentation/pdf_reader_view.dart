@@ -350,31 +350,34 @@ class _PdfReaderViewState extends State<PdfReaderView> {
                 ],
               ],
             ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _pdfBytes == null
-              ? EmptyStateView(
-                  icon: Icons.picture_as_pdf_rounded,
-                  title: 'No PDF selected',
-                  subtitle:
-                      'Open any PDF file from your device or workspace to read offline.',
-                  actionLabel: 'Open PDF',
-                  onAction: _pickAndOpenPdf,
-                )
-              : _error != null
-                  ? EmptyStateView(
-                      icon: Icons.lock_outline_rounded,
-                      title: 'Cannot preview PDF',
-                      subtitle: _error!,
-                      actionLabel: 'Choose Another',
-                      onAction: _pickAndOpenPdf,
-                    )
-                  : GestureDetector(
-                      onDoubleTap: _fullscreen
-                          ? () => setState(() => _fullscreen = false)
-                          : null,
-                      child: Column(
-                        children: [
+      body: SafeArea(
+        top: _fullscreen,
+        bottom: _fullscreen,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _pdfBytes == null
+                ? EmptyStateView(
+                    icon: Icons.picture_as_pdf_rounded,
+                    title: 'No PDF selected',
+                    subtitle:
+                        'Open any PDF file from your device or workspace to read offline.',
+                    actionLabel: 'Open PDF',
+                    onAction: _pickAndOpenPdf,
+                  )
+                : _error != null
+                    ? EmptyStateView(
+                        icon: Icons.lock_outline_rounded,
+                        title: 'Cannot preview PDF',
+                        subtitle: _error!,
+                        actionLabel: 'Choose Another',
+                        onAction: _pickAndOpenPdf,
+                      )
+                    : GestureDetector(
+                        onDoubleTap: _fullscreen
+                            ? () => setState(() => _fullscreen = false)
+                            : null,
+                        child: Column(
+                          children: [
                           if (_rasterWarning != null)
                             MaterialBanner(
                               content: Text(
@@ -597,6 +600,7 @@ class _PdfReaderViewState extends State<PdfReaderView> {
                         ],
                       ),
                     ),
+      ),
       floatingActionButton: _fullscreen
           ? FloatingActionButton.small(
               onPressed: () => setState(() => _fullscreen = false),

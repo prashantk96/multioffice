@@ -226,6 +226,7 @@ abstract final class PdfEditorDialogs {
     return showModalBottomSheet<PdfStampElement>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
           child: Padding(
@@ -469,13 +470,15 @@ abstract final class PdfEditorDialogs {
           final chips = buildQuickChips(extracted);
           return FractionallySizedBox(
             heightFactor: 0.82,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                18,
-                12,
-                18,
-                16 + MediaQuery.of(ctx).viewInsets.bottom,
-              ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  12,
+                  18,
+                  16 + MediaQuery.of(ctx).viewInsets.bottom,
+                ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -658,6 +661,7 @@ abstract final class PdfEditorDialogs {
                   ),
                 ],
               ),
+              ),
             ),
           );
         },
@@ -695,8 +699,10 @@ abstract final class PdfEditorDialogs {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => FractionallySizedBox(
           heightFactor: 0.80,
-          child: Column(
-            children: [
+          child: SafeArea(
+            top: false,
+            child: Column(
+              children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 12, 10, 6),
                 child: Row(
@@ -877,6 +883,7 @@ abstract final class PdfEditorDialogs {
                 ),
               ),
             ],
+            ),
           ),
         ),
       ),

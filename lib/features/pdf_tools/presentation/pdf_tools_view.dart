@@ -384,24 +384,27 @@ class _PdfToolsViewState extends State<PdfToolsView>
           ],
         ),
       ),
-      body: Column(
-        children: [
-          if (_busy) const LinearProgressIndicator(),
-          if (_statusMessage != null && _lastOutput != null)
-            _buildResultBanner(),
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _buildMergeTab(),
-                _buildSplitTab(),
-                _buildCompressTab(),
-                _buildImageToPdfTab(),
-                _buildStampTab(),
-              ],
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            if (_busy) const LinearProgressIndicator(),
+            if (_statusMessage != null && _lastOutput != null)
+              _buildResultBanner(),
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  _buildMergeTab(),
+                  _buildSplitTab(),
+                  _buildCompressTab(),
+                  _buildImageToPdfTab(),
+                  _buildStampTab(),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

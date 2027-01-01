@@ -158,16 +158,19 @@ class _ArchiveToolsViewState extends State<ArchiveToolsView>
           ],
         ),
       ),
-      body: Column(
-        children: [
-          if (_busy) const LinearProgressIndicator(),
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [_buildCreateTab(), _buildExtractTab()],
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            if (_busy) const LinearProgressIndicator(),
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
+                children: [_buildCreateTab(), _buildExtractTab()],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

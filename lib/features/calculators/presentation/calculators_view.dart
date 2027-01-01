@@ -74,15 +74,18 @@ class _CalculatorsViewState extends State<CalculatorsView>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildGstTab(),
-          _buildEmiTab(),
-          _buildSipTab(),
-          _buildAgeTab(),
-          _buildUnitsTab(),
-        ],
+      body: SafeArea(
+        top: false,
+        child: TabBarView(
+          controller: _tabController,
+          children: [
+            _buildGstTab(),
+            _buildEmiTab(),
+            _buildSipTab(),
+            _buildAgeTab(),
+            _buildUnitsTab(),
+          ],
+        ),
       ),
     );
   }
@@ -326,7 +329,8 @@ class _CalculatorsViewState extends State<CalculatorsView>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(r.$1),
+                    Expanded(child: Text(r.$1)),
+                    const SizedBox(width: 8),
                     Text(
                       r.$2,
                       style: const TextStyle(

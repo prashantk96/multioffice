@@ -399,71 +399,74 @@ class _DocumentScannerViewState extends State<DocumentScannerView> {
 
           Expanded(
             child: page == null
-                ? Center(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(28),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 380),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 78,
-                              height: 78,
-                              decoration: BoxDecoration(
-                                color: scheme.primaryContainer.withValues(alpha: 0.7),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.document_scanner_rounded,
-                                size: 38,
-                                color: scheme.primary,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Scan Documents Offline',
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleLarge
-                                  ?.copyWith(fontWeight: FontWeight.w800),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Capture directly with your camera or import photos. Office360 automatically detects paper edges, corrects perspective, and enhances text.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: scheme.onSurfaceVariant),
-                            ),
-                            const SizedBox(height: 22),
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                onPressed: _captureFromCamera,
-                                icon: const Icon(Icons.camera_alt_rounded),
-                                label: Text(
-                                  _supportsCamera
-                                      ? 'Scan with Camera'
-                                      : 'Open Camera (Mobile)',
+                ? SafeArea(
+                    top: false,
+                    child: Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(28),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 380),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 78,
+                                height: 78,
+                                decoration: BoxDecoration(
+                                  color: scheme.primaryContainer.withValues(alpha: 0.7),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Icons.document_scanner_rounded,
+                                  size: 38,
+                                  color: scheme.primary,
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 10),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                onPressed: _pickFromGallery,
-                                icon: const Icon(Icons.photo_library_rounded),
-                                label: const Text('Import from Gallery'),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Scan Documents Offline',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.w800),
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            TextButton.icon(
-                              onPressed: _importFiles,
-                              icon: const Icon(Icons.folder_open_rounded, size: 18),
-                              label: const Text('Pick Image Files'),
-                            ),
-                          ],
+                              const SizedBox(height: 8),
+                              Text(
+                                'Capture directly with your camera or import photos. Office360 automatically detects paper edges, corrects perspective, and enhances text.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: scheme.onSurfaceVariant),
+                              ),
+                              const SizedBox(height: 22),
+                              SizedBox(
+                                width: double.infinity,
+                                child: FilledButton.icon(
+                                  onPressed: _captureFromCamera,
+                                  icon: const Icon(Icons.camera_alt_rounded),
+                                  label: Text(
+                                    _supportsCamera
+                                        ? 'Scan with Camera'
+                                        : 'Open Camera (Mobile)',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: _pickFromGallery,
+                                  icon: const Icon(Icons.photo_library_rounded),
+                                  label: const Text('Import from Gallery'),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextButton.icon(
+                                onPressed: _importFiles,
+                                icon: const Icon(Icons.folder_open_rounded, size: 18),
+                                label: const Text('Pick Image Files'),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

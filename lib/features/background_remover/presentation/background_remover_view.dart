@@ -611,7 +611,12 @@ class _BackgroundRemoverViewState extends State<BackgroundRemoverView> {
         children: [
           if (_busy) const LinearProgressIndicator(),
           if (!hasImage)
-            Expanded(child: _buildWelcomeState(scheme))
+            Expanded(
+              child: SafeArea(
+                top: false,
+                child: _buildWelcomeState(scheme),
+              ),
+            )
           else ...[
             // Live Canvas Preview
             Expanded(child: _buildCanvasArea(scheme)),

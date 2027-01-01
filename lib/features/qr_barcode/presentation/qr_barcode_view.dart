@@ -243,13 +243,16 @@ class _QrBarcodeViewState extends State<QrBarcodeView>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildQrTab(),
-          _buildBarcodeTab(),
-          _buildHistoryTab(),
-        ],
+      body: SafeArea(
+        top: false,
+        child: TabBarView(
+          controller: _tabController,
+          children: [
+            _buildQrTab(),
+            _buildBarcodeTab(),
+            _buildHistoryTab(),
+          ],
+        ),
       ),
     );
   }

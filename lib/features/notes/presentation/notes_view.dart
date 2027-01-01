@@ -61,15 +61,18 @@ class _NotesViewState extends State<NotesView> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            18,
-            8,
-            18,
-            MediaQuery.of(ctx).viewInsets.bottom + 18,
-          ),
-          child: SingleChildScrollView(
+        builder: (ctx, setModalState) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              8,
+              18,
+              MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,6 +162,7 @@ class _NotesViewState extends State<NotesView> {
           ),
         ),
       ),
+      ),
     );
 
     if (saved == true &&
@@ -237,8 +241,10 @@ class _NotesViewState extends State<NotesView> {
         icon: const Icon(Icons.add_rounded),
         label: const Text('New Note'),
       ),
-      body: Column(
-        children: [
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
             child: TextField(
@@ -342,6 +348,7 @@ class _NotesViewState extends State<NotesView> {
                   ),
           ),
         ],
+        ),
       ),
     );
   }

@@ -36,11 +36,14 @@ class FontPickerSheet extends StatefulWidget {
       useSafeArea: true,
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.80,
-        child: FontPickerSheet(
-          selectedFont: selectedFont,
-          title: title,
-          fonts: fonts,
-          autoSelectOnImport: autoSelectOnImport,
+        child: SafeArea(
+          top: false,
+          child: FontPickerSheet(
+            selectedFont: selectedFont,
+            title: title,
+            fonts: fonts,
+            autoSelectOnImport: autoSelectOnImport,
+          ),
         ),
       ),
     );

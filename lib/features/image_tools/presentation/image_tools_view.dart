@@ -248,16 +248,19 @@ class _ImageToolsViewState extends State<ImageToolsView>
           ],
         ),
       ),
-      body: Column(
-        children: [
-          if (_busy) const LinearProgressIndicator(),
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [_buildResizeTab(), _buildCompressTab()],
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            if (_busy) const LinearProgressIndicator(),
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
+                children: [_buildResizeTab(), _buildCompressTab()],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -388,9 +391,15 @@ class _ImageToolsViewState extends State<ImageToolsView>
         const SizedBox(height: 14),
         DropdownButtonFormField<ImageResizeMode>(
           initialValue: _resizeMode,
+          isExpanded: true,
           decoration: const InputDecoration(labelText: 'Resize Mode'),
           items: ImageResizeMode.values
-              .map((m) => DropdownMenuItem(value: m, child: Text(m.label)))
+              .map(
+                (m) => DropdownMenuItem(
+                  value: m,
+                  child: Text(m.label, overflow: TextOverflow.ellipsis),
+                ),
+              )
               .toList(),
           onChanged: (v) {
             if (v != null) setState(() => _resizeMode = v);
@@ -399,9 +408,15 @@ class _ImageToolsViewState extends State<ImageToolsView>
         const SizedBox(height: 12),
         DropdownButtonFormField<ImageOutputFormat>(
           initialValue: _format,
+          isExpanded: true,
           decoration: const InputDecoration(labelText: 'Output Format'),
           items: ImageOutputFormat.values
-              .map((f) => DropdownMenuItem(value: f, child: Text(f.label)))
+              .map(
+                (f) => DropdownMenuItem(
+                  value: f,
+                  child: Text(f.label, overflow: TextOverflow.ellipsis),
+                ),
+              )
               .toList(),
           onChanged: (v) {
             if (v != null) setState(() => _format = v);

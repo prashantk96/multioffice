@@ -1002,9 +1002,11 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
           if (_busy) const LinearProgressIndicator(),
           if (_pages.isEmpty)
             Expanded(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
+              child: SafeArea(
+                top: false,
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1053,6 +1055,7 @@ class _PdfAnnotatorViewState extends State<PdfAnnotatorView> {
                     ],
                   ),
                 ),
+              ),
               ),
             )
           else ...[

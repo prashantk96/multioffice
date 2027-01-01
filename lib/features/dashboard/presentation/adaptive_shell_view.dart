@@ -47,95 +47,101 @@ class _AdaptiveShellViewState extends State<AdaptiveShellView> {
 
         if (isWide) {
           return Scaffold(
-            body: Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: _selectedNavIndex,
-                  extended: isExtended,
-                  labelType: isExtended
-                      ? NavigationRailLabelType.none
-                      : NavigationRailLabelType.all,
-                  onDestinationSelected: _onNavSelected,
-                  leading: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.primary,
-                                borderRadius: BorderRadius.circular(12),
+            body: SafeArea(
+              child: Row(
+                children: [
+                  NavigationRail(
+                    selectedIndex: _selectedNavIndex,
+                    extended: isExtended,
+                    labelType: isExtended
+                        ? NavigationRailLabelType.none
+                        : NavigationRailLabelType.all,
+                    onDestinationSelected: _onNavSelected,
+                    leading: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Column(
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(
+                                  Icons.layers_rounded,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
                               ),
-                              child: const Icon(
-                                Icons.layers_rounded,
-                                color: Colors.white,
-                                size: 22,
-                              ),
-                            ),
-                            if (isExtended) ...[
-                              const SizedBox(width: 10),
-                              Text(
-                                'Office360',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.w800),
-                              ),
+                              if (isExtended) ...[
+                                const SizedBox(width: 10),
+                                Text(
+                                  'Office360',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    destinations: [
+                      NavigationRailDestination(
+                        icon: const Icon(Icons.home_outlined),
+                        selectedIcon: const Icon(Icons.home_rounded),
+                        label: Text('nav_home'.tr),
+                      ),
+                      NavigationRailDestination(
+                        icon: const Icon(Icons.folder_outlined),
+                        selectedIcon: const Icon(Icons.folder_rounded),
+                        label: Text('nav_files'.tr),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(
+                          Icons.add_circle_rounded,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
-                      ],
-                    ),
+                        selectedIcon: Icon(
+                          Icons.add_circle_rounded,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        label: Text('nav_create'.tr),
+                      ),
+                      NavigationRailDestination(
+                        icon: const Icon(Icons.grid_view_outlined),
+                        selectedIcon: const Icon(Icons.grid_view_rounded),
+                        label: Text('nav_tools'.tr),
+                      ),
+                      NavigationRailDestination(
+                        icon: const Icon(Icons.settings_outlined),
+                        selectedIcon: const Icon(Icons.settings_rounded),
+                        label: Text('nav_settings'.tr),
+                      ),
+                    ],
                   ),
-                  destinations: [
-                    NavigationRailDestination(
-                      icon: const Icon(Icons.home_outlined),
-                      selectedIcon: const Icon(Icons.home_rounded),
-                      label: Text('nav_home'.tr),
-                    ),
-                    NavigationRailDestination(
-                      icon: const Icon(Icons.folder_outlined),
-                      selectedIcon: const Icon(Icons.folder_rounded),
-                      label: Text('nav_files'.tr),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(
-                        Icons.add_circle_rounded,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      selectedIcon: Icon(
-                        Icons.add_circle_rounded,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      label: Text('nav_create'.tr),
-                    ),
-                    NavigationRailDestination(
-                      icon: const Icon(Icons.grid_view_outlined),
-                      selectedIcon: const Icon(Icons.grid_view_rounded),
-                      label: Text('nav_tools'.tr),
-                    ),
-                    NavigationRailDestination(
-                      icon: const Icon(Icons.settings_outlined),
-                      selectedIcon: const Icon(Icons.settings_rounded),
-                      label: Text('nav_settings'.tr),
-                    ),
-                  ],
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(
-                  child: IndexedStack(index: _pageIndex, children: pages),
-                ),
-              ],
+                  const VerticalDivider(width: 1),
+                  Expanded(
+                    child: IndexedStack(index: _pageIndex, children: pages),
+                  ),
+                ],
+              ),
             ),
           );
         }
 
         return Scaffold(
-          body: IndexedStack(index: _pageIndex, children: pages),
+          body: SafeArea(
+            top: false,
+            bottom: false,
+            child: IndexedStack(index: _pageIndex, children: pages),
+          ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _selectedNavIndex,
             onDestinationSelected: _onNavSelected,
